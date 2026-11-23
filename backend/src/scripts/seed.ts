@@ -123,6 +123,7 @@ async function main() {
         subject: `Application for ${c.appliedRole} - ${c.name}`,
         fromEmail: c.email,
         receivedAt: c.receivedAt,
+        updatedAt: new Date(),
         status: c.processingStatus === 'needs_review' ? 'needs_review' : 'processed',
         candidateId: candidate.id,
         history: [
@@ -160,6 +161,7 @@ async function main() {
     // Create synthetic processing job
     await prisma.processingJob.create({
       data: {
+        id: `job-seed-${candidate.id}`,
         type: 'field_extraction',
         related: `[DEV-SYNTHETIC] ${candidate.name}`,
         status: 'succeeded',

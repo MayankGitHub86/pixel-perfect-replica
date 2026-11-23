@@ -131,6 +131,7 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
           fromEmail: senderEmail,
           receivedAt,
           status: 'new',
+          updatedAt: new Date(),
           history: [
             {
               at: new Date().toISOString(),
@@ -147,6 +148,7 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
       // Create linked ProcessingJob
       await prisma.processingJob.create({
         data: {
+          id: `job-${emailRecord.id}`,
           type: 'email_ingest',
           related: subject,
           status: 'queued',
