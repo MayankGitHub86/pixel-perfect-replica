@@ -153,6 +153,7 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
           related: subject,
           status: 'queued',
           emailId: emailRecord.id,
+          updatedAt: new Date(),
         },
       });
 

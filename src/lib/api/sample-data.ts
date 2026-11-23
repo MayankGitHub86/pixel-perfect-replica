@@ -76,6 +76,7 @@ export function buildSampleData() {
       updatedAt: iso(received + Math.floor(rand() * 2 * DAY)),
       resumeRef: `res_${i.toString(36)}${(i * 7919).toString(36)}`,
       resumeFileName: `${first}_${last}_CV.${rand() > 0.3 ? "pdf" : "docx"}`,
+      resumeUrl: null,
       sourceEmailId: emailId,
       reviewFields: review,
       isSample: true,

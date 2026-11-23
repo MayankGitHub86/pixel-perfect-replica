@@ -168,6 +168,7 @@ async function main() {
         attempts: 1,
         startedAt: c.receivedAt,
         completedAt: new Date(c.receivedAt.getTime() + 12000),
+        updatedAt: new Date(c.receivedAt.getTime() + 12000),
       },
     });
 
