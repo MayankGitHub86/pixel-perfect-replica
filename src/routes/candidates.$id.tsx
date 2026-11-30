@@ -66,31 +66,8 @@ function CandidateDetailPage() {
               </div>
             </Panel>
             <div className="space-y-4">
-              <Panel title="Resume">
-                <div className="flex items-center justify-between gap-3 p-4 text-sm">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <FileText className="size-8 text-muted-foreground shrink-0" />
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{c.resumeFileName ?? "No file"}</p>
-                      <p className="text-xs text-muted-foreground">{c.resumeUrl ? "Verified document" : "Not provided"}</p>
-                    </div>
-                  </div>
-                  {c.resumeUrl && (
-                    <Button size="sm" variant="outline" asChild>
-                      <a
-                        href={`${API_BASE_URL}${c.resumeUrl}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        download={c.resumeFileName ?? "resume.pdf"}
-                      >
-                        <Download className="mr-1.5 size-4" /> Download CV
-                      </a>
-                    </Button>
-                  )}
-                </div>
-                <p className="border-t px-4 py-2 text-xs text-muted-foreground">Files are served only through authorized, short-lived backend downloads — never public URLs.</p>
-              </Panel>
-              {c.documents && c.documents.length > 0 && (
+              {/* UNIFIED CV DISPLAY: Use ONLY CandidateDocument records */}
+              {c.documents && c.documents.length > 0 ? (
                 <Panel title="Documents" className="lg:col-span-2">
                   <ul className="divide-y">
                     {c.documents.map((doc) => (
@@ -102,21 +79,26 @@ function CandidateDetailPage() {
                             <p className="text-xs text-muted-foreground">{doc.type} · {(doc.sizeBytes / 1024).toFixed(1)} KB</p>
                           </div>
                         </div>
-                        {doc.oneDriveUrl && (
-                          <Button size="sm" variant="outline" asChild>
-                            <a
-                              href={`${API_BASE_URL}/api/candidates/${c.id}/documents/${doc.id}/download`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              download={doc.filename}
-                            >
-                              <Download className="size-4" />
-                            </a>
-                          </Button>
-                        )}
+                        <Button size="sm" variant="outline" asChild>
+                          <a
+                            href={`${API_BASE_URL}/api/candidates/${c.id}/documents/${doc.id}/download`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download={doc.filename}
+                          >
+                            <Download className="size-4" />
+                          </a>
+                        </Button>
                       </li>
                     ))}
                   </ul>
+                  <p className="border-t px-4 py-2 text-xs text-muted-foreground">Files are served only through authorized, short-lived backend downloads — never public URLs.</p>
+                </Panel>
+              ) : (
+                <Panel title="Documents" className="lg:col-span-2">
+                  <div className="p-4 text-sm text-muted-foreground">
+                    <p>No CV uploaded</p>
+                  </div>
                 </Panel>
               )}
               <Panel title="Source email">
