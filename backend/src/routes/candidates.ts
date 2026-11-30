@@ -111,6 +111,7 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
       // show the Download button, and a safe identifier for the download URL.
       resumeRef: hasResume(c.resumeRef) ? c.id : null,
       resumeFileName: c.resumeFileName,
+      resumeUrl: c.resumeUrl, // Include the resume download URL
       sourceEmailId: c.sourceEmailId,
       reviewFields: c.reviewFields,
       isSample: false,
@@ -136,6 +137,7 @@ candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFuncti
       where: { id },
       include: {
         applications: { orderBy: { submissionDate: 'desc' } },
+        candidateDocuments: { orderBy: { uploadedAt: 'desc' } },
       },
     });
 
@@ -212,6 +214,18 @@ candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFuncti
       isSample: false,
     }));
 
+    const formattedDocuments = candidate.candidateDocuments.map((d) => ({
+      id: d.id,
+      candidateId: d.candidateId,
+      type: d.type,
+      filename: d.filename,
+      mimeType: d.mimeType,
+      sizeBytes: d.sizeBytes,
+      uploadedAt: d.uploadedAt.toISOString(),
+      oneDriveUrl: d.oneDriveUrl,
+      storageKey: d.storageKey,
+    }));
+
     res.json({
       id: candidate.id,
       name: candidate.name,
@@ -231,10 +245,12 @@ candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFuncti
       // frontend can render the Download button. Raw file paths are never sent.
       resumeRef: hasResume(candidate.resumeRef) ? candidate.id : null,
       resumeFileName: candidate.resumeFileName,
+      resumeUrl: candidate.resumeUrl, // Include the resume download URL
       sourceEmailId: candidate.sourceEmailId,
       reviewFields: candidate.reviewFields,
       sourceEmail,
       applications: formattedApplications,
+      documents: formattedDocuments,
       processingHistory,
       audit,
       isSample: false,
@@ -312,10 +328,135 @@ candidateRouter.patch('/:id', async (req: Request, res: Response, next: NextFunc
       updatedAt: updated.updatedAt.toISOString(),
       resumeRef: hasResume(updated.resumeRef) ? updated.id : null,
       resumeFileName: updated.resumeFileName,
+      resumeUrl: updated.resumeUrl, // Include the resume download URL
       sourceEmailId: updated.sourceEmailId,
       reviewFields: updated.reviewFields,
       isSample: false,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/candidates/:id - Delete a candidate and associated records
+candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+
+    const candidate = await prisma.candidate.findUnique({
+      where: { id },
+      include: {
+        applications: true,
+      },
+    });
+
+    if (!candidate) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: `Candidate ${id} was not found.`,
+          requestId: req.id,
+        },
+      });
+      return;
+    }
+
+    // Perform deletion in transaction
+    await prisma.$transaction(async (tx) => {
+      // 1. Delete applications
+      await tx.application.deleteMany({
+        where: { candidateId: id },
+      });
+
+      // 2. Unlink email messages
+      await tx.emailMessage.updateMany({
+        where: { candidateId: id },
+        data: { candidateId: null },
+      });
+
+      // 3. Update Excel snapshots to remove this UUID
+      const snapshots = await tx.excelCandidateSnapshot.findMany();
+      for (const snapshot of snapshots) {
+        const uuids = snapshot.candidateUuids as string[];
+        if (uuids.includes(id)) {
+          const newUuids = uuids.filter((uuid) => uuid !== id);
+          await tx.excelCandidateSnapshot.update({
+            where: { id: snapshot.id },
+            data: { candidateUuids: newUuids },
+          });
+        }
+      }
+
+      // 4. Delete the candidate
+      await tx.candidate.delete({
+        where: { id },
+      });
+
+      // 5. Record audit log
+      await tx.auditLog.create({
+        data: {
+          actor: 'recruiter',
+          action: 'Candidate deleted',
+          related: id,
+          result: 'success',
+          requestId: String(req.id || ''),
+          entity: 'Candidate',
+          entityId: id,
+          payload: {
+            deletedCandidate: {
+              id: candidate.id,
+              name: candidate.name,
+              email: candidate.email,
+            },
+          } as any,
+        },
+      });
+    });
+
+    res.json({
+      success: true,
+      message: `Candidate ${candidate.name || id} deleted successfully`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/candidates/:id/documents/:docId/download - Document download endpoint
+candidateRouter.get('/:id/documents/:docId/download', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id, docId } = req.params;
+
+    // Fetch the candidate document
+    const doc = await prisma.candidateDocument.findUnique({
+      where: { id: docId },
+    });
+
+    if (!doc || doc.candidateId !== id) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Document not found' } });
+      return;
+    }
+
+    const fsModule = await import('fs');
+
+    // 1. Try local storage first
+    if (doc.storageKey) {
+      const localPath = resolveLocalAttachmentPath(doc.storageKey);
+      if (localPath && fsModule.existsSync(localPath)) {
+        res.setHeader('Content-Type', doc.mimeType);
+        res.setHeader('Content-Disposition', `attachment; filename="${doc.filename}"`);
+        res.sendFile(localPath);
+        return;
+      }
+    }
+
+    // 2. Try OneDrive if available
+    if (doc.oneDriveUrl) {
+      res.redirect(doc.oneDriveUrl);
+      return;
+    }
+
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Document file not available' } });
   } catch (err) {
     next(err);
   }

@@ -9,6 +9,7 @@ import { SampleTag, StatusBadge } from "./status-badge";
 import { downloadText, FilterSelect, fmtDate, Pager, SearchInput, SortHead, toCsv, type SortState } from "./table-kit";
 import { CandidateEditDialog } from "./candidate-edit-dialog";
 import { useCandidates } from "@/hooks/use-api";
+import { API_BASE_URL } from "@/lib/api/client";
 import type { Candidate } from "@/lib/api/types";
 
 const ROLES = ["Frontend Engineer", "Backend Engineer", "Data Analyst", "ML Engineer", "Product Designer", "QA Engineer"];
@@ -95,6 +96,19 @@ export function CandidatesPage({ initialSearch }: { initialSearch: string }) {
                     <TableCell className="whitespace-nowrap text-xs">{fmtDate(c.updatedAt)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
+                        {c.resumeUrl && (
+                          <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className="size-7" 
+                            asChild 
+                            aria-label={`Download resume for ${c.name || c.id}`}
+                          >
+                            <a href={`${API_BASE_URL}${c.resumeUrl}`} download={c.resumeFileName ?? "resume.pdf"}>
+                              <Download />
+                            </a>
+                          </Button>
+                        )}
                         <Button variant="ghost" size="icon" className="size-7" asChild aria-label={`View ${c.id}`}>
                           <Link to="/candidates/$id" params={{ id: c.id }}><Eye /></Link>
                         </Button>

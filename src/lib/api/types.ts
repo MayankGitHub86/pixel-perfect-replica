@@ -57,14 +57,29 @@ export interface Candidate {
   /** Opaque backend reference. Never a public storage URL. */
   resumeRef: string | null;
   resumeFileName: string | null;
+  /** Backend download URL for the resume document */
+  resumeUrl: string | null;
   sourceEmailId: string | null;
   reviewFields: string[];
   isSample?: boolean;
 }
 
+export interface CandidateDocument {
+  id: string;
+  candidateId: string;
+  type: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: ISODate;
+  oneDriveUrl?: string | null;
+  storageKey?: string;
+}
+
 export interface CandidateDetail extends Candidate {
   sourceEmail: { from: string; subject: string; receivedAt: ISODate; messageId: string; bodyText?: string | null; } | null;
   applications: Application[];
+  documents: CandidateDocument[];
   processingHistory: { at: ISODate; step: string; status: JobStatus; message?: string }[];
   audit: AuditLog[];
 }
@@ -184,3 +199,41 @@ export interface HealthStatus {
   version?: string;
 }
 
+
+
+export type DeletionStatus = "DETECTED_REMOVAL" | "EXCLUDED" | "RESTORED";
+export type DeletionSource = "EXCEL" | "DATABASE" | "SYSTEM";
+
+export interface DeletedCandidateRecord {
+  id: string;
+  candidateNumber: string | null;
+  candidateName: string | null;
+  candidateId: string;
+  source: DeletionSource;
+  status: DeletionStatus;
+  lastSeenAt: ISODate;
+  detectedAt: ISODate;
+  restoredAt: ISODate | null;
+  details?: Record<string, unknown> | null;
+}
+
+export interface ExcelInspectionResult {
+  ok: boolean;
+  httpStatus: number;
+  driveItemId: string;
+  worksheetName: string;
+  tableName: string;
+  totalExcelRows: number;
+  currentUuids: string[];
+  isInitialBaseline: boolean;
+  baselineTimestamp: string;
+  newlyDetectedRemovals: Array<{
+    candidateId: string;
+    candidateName: string | null;
+    candidateNumber: string | null;
+    lastSeenAt: string;
+    detectedAt: string;
+  }>;
+  activeRemovalsCount: number;
+  warnings: string[];
+}
