@@ -1,13 +1,31 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useUpdateCandidate } from "@/hooks/use-api";
+import { useUpdateCandidate, useDeleteCandidate } from "@/hooks/use-api";
 import type { Candidate, CandidatePatch, InterviewStatus } from "@/lib/api/types";
 
 const opt = (max: number) => z.string().trim().max(max);
@@ -28,7 +46,9 @@ const toForm = (c: Candidate): Form => ({
 });
 
 export function CandidateEditDialog({ candidate, onClose }: { candidate: Candidate | null; onClose: () => void }) {
-  const mut = useUpdateCandidate();
+  const updateMut = useUpdateCandidate();
+  const deleteMut = useDeleteCandidate();
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const form = useForm<Form>({ resolver: zodResolver(schema) });
   useEffect(() => { if (candidate) form.reset(toForm(candidate)); }, [candidate]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -40,8 +60,18 @@ export function CandidateEditDialog({ candidate, onClose }: { candidate: Candida
       graduationYear: v.graduationYear ? +v.graduationYear : null, appliedRole: n(v.appliedRole),
       interviewStatus: v.interviewStatus as InterviewStatus,
     };
-    mut.mutate({ id: candidate.id, patch }, { onSuccess: onClose });
+    updateMut.mutate({ id: candidate.id, patch }, { onSuccess: onClose });
   });
+
+  const handleDelete = () => {
+    if (!candidate) return;
+    deleteMut.mutate(candidate.id, {
+      onSuccess: () => {
+        setShowDeleteConfirm(false);
+        onClose();
+      }
+    });
+  };
 
   const fields: [keyof Form, string][] = [["name", "Full name"], ["phone", "Phone"], ["college", "College"], ["degree", "Degree"], ["graduationYear", "Graduation year"], ["appliedRole", "Applied role"]];
   return (
@@ -72,11 +102,35 @@ export function CandidateEditDialog({ candidate, onClose }: { candidate: Candida
             </Select>
           </div>
           <DialogFooter className="sm:col-span-2">
+            <Button type="button" variant="destructive" onClick={() => setShowDeleteConfirm(true)} className="mr-auto">
+              <Trash2 className="mr-1 size-4" /> Delete
+            </Button>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={mut.isPending}>{mut.isPending ? "Saving…" : "Save changes"}</Button>
+            <Button type="submit" disabled={updateMut.isPending}>{updateMut.isPending ? "Saving…" : "Save changes"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
+
+      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete candidate?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete <strong>{candidate?.name || candidate?.email || candidate?.id}</strong> and all associated application records. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={handleDelete} 
+              disabled={deleteMut.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteMut.isPending ? "Deleting…" : "Delete candidate"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

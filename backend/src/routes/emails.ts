@@ -81,7 +81,7 @@ emailRouter.get('/attachments/list', async (req: Request, res: Response, next: N
       orderBy: { createdAt: 'desc' },
       take: 50,
       include: {
-        email: {
+        emailMessage: {
           select: { subject: true, fromEmail: true },
         },
       },
@@ -95,8 +95,8 @@ emailRouter.get('/attachments/list', async (req: Request, res: Response, next: N
         mimeType: a.mimeType,
         sizeBytes: a.sizeBytes,
         status: a.status,
-        emailSubject: a.email?.subject,
-        emailFrom: a.email?.fromEmail,
+        emailSubject: a.emailMessage?.subject,
+        emailFrom: a.emailMessage?.fromEmail,
         createdAt: a.createdAt.toISOString(),
       })),
       total: attachments.length,

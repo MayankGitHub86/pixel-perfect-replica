@@ -333,6 +333,11 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
         });
 
         // Mock Graph responses:
+        // 0. createWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ id: 'mock-session-id' }),
+        });
         // 1. Worksheet check
         mockFetch.mockResolvedValueOnce({
           ok: true,
@@ -363,6 +368,16 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             json: async () => ({ index: 0, values: [capturedRowValues] }),
           };
         });
+        // 5b. PATCH range for resumeHyperlink
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({}),
+        });
+        // 5c. closeWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          status: 204,
+        });
         // 6. Readback verification (new row with matching data)
         mockFetch.mockResolvedValueOnce({
           ok: true,
@@ -371,6 +386,13 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
               index: 0,
               values: [capturedRowValues]
             }]
+          }),
+        });
+        // 6b. GET range for resumeHyperlink readback
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            formulas: [['=HYPERLINK("https://onedrive.live.com/view/resume-link", "View Resume")']]
           }),
         });
         // 7. ExcelSyncRun audit record
@@ -457,6 +479,11 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
         });
 
         // Mock Graph responses:
+        // 0. createWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ id: 'mock-session-id' }),
+        });
         // 1. Worksheet check
         mockFetch.mockResolvedValueOnce({
           ok: true,
@@ -486,6 +513,11 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             ok: true,
             json: async () => ({ index: 0, values: [capturedRowValues] }),
           };
+        });
+        // 5b. closeWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          status: 204,
         });
         // 6. Readback verification
         mockFetch.mockResolvedValueOnce({
@@ -568,6 +600,11 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
           webUrl: 'https://onedrive.live.com/test',
         });
 
+        // 0. createWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ id: 'mock-session-id' }),
+        });
         mockFetch.mockResolvedValueOnce({
           ok: true,
           json: async () => ({ value: [{ name: 'Candidates' }] }),
@@ -653,6 +690,11 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
           webUrl: 'https://onedrive.live.com/test',
         });
 
+        // 0. createWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ id: 'mock-session-id' }),
+        });
         mockFetch.mockResolvedValueOnce({
           ok: true,
           json: async () => ({ value: [{ name: 'Candidates' }] }),
@@ -680,10 +722,20 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
         // PATCH call for row itemAt(index=0)
         let patchCalled = false;
         mockFetch.mockImplementationOnce(async (url, opts) => {
-          if (opts.method === 'PATCH' && url.includes('itemAt(index=0)')) {
+          if (opts.method === 'PATCH' && (url.includes('itemAt(index=0)') || url.includes('range(address='))) {
             patchCalled = true;
           }
           return { ok: true, json: async () => ({}) };
+        });
+        // PATCH range for resumeHyperlink
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({}),
+        });
+        // closeWorkbookSession
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          status: 204,
         });
         // Readback verification after update
         mockFetch.mockResolvedValueOnce({
@@ -693,6 +745,13 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
               index: 0,
               values: [['106945ea-6ae3-4c64-b5bb-9c1148d72985', 'CHIRAYU SHARMA', 'chirayusharma202004@gmail.com', '']]
             }]
+          }),
+        });
+        // GET range for resumeHyperlink readback
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            formulas: [['=HYPERLINK("https://onedrive.live.com/doc", "View Resume")']]
           }),
         });
         (prisma.excelSyncRun.create as any).mockResolvedValue({

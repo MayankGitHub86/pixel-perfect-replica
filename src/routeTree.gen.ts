@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as ApplicationsRouteImport } from './routes/applications'
+import { Route as DeletedCandidatesRouteImport } from './routes/deleted-candidates'
 import { Route as EmailsRouteImport } from './routes/emails'
 import { Route as ExcelSyncRouteImport } from './routes/excel-sync'
 import { Route as JobsRouteImport } from './routes/jobs'
@@ -33,6 +34,11 @@ const ActivityRoute = ActivityRouteImport.update({
 const ApplicationsRoute = ApplicationsRouteImport.update({
   id: '/applications',
   path: '/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeletedCandidatesRoute = DeletedCandidatesRouteImport.update({
+  id: '/deleted-candidates',
+  path: '/deleted-candidates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmailsRoute = EmailsRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/applications': typeof ApplicationsRoute
+  '/deleted-candidates': typeof DeletedCandidatesRoute
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/applications': typeof ApplicationsRoute
+  '/deleted-candidates': typeof DeletedCandidatesRoute
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/applications': typeof ApplicationsRoute
+  '/deleted-candidates': typeof DeletedCandidatesRoute
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activity'
     | '/applications'
+    | '/deleted-candidates'
     | '/emails'
     | '/excel-sync'
     | '/jobs'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activity'
     | '/applications'
+    | '/deleted-candidates'
     | '/emails'
     | '/excel-sync'
     | '/jobs'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activity'
     | '/applications'
+    | '/deleted-candidates'
     | '/emails'
     | '/excel-sync'
     | '/jobs'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivityRoute: typeof ActivityRoute
   ApplicationsRoute: typeof ApplicationsRoute
+  DeletedCandidatesRoute: typeof DeletedCandidatesRoute
   EmailsRoute: typeof EmailsRoute
   ExcelSyncRoute: typeof ExcelSyncRoute
   JobsRoute: typeof JobsRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/applications'
       fullPath: '/applications'
       preLoaderRoute: typeof ApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deleted-candidates': {
+      id: '/deleted-candidates'
+      path: '/deleted-candidates'
+      fullPath: '/deleted-candidates'
+      preLoaderRoute: typeof DeletedCandidatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/emails': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivityRoute: ActivityRoute,
   ApplicationsRoute: ApplicationsRoute,
+  DeletedCandidatesRoute: DeletedCandidatesRoute,
   EmailsRoute: EmailsRoute,
   ExcelSyncRoute: ExcelSyncRoute,
   JobsRoute: JobsRoute,

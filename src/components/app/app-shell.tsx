@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity, Bell, ClipboardCheck, FileSpreadsheet, FlaskConical, Inbox, LayoutDashboard, ListChecks,
-  Moon, Search, Settings, Sun, Users, Workflow, Briefcase,
+  Moon, Search, Settings, Sun, Users, Workflow, Briefcase, UserX,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -28,6 +28,7 @@ const NAV = [
   { title: "Email Inbox", url: "/emails", icon: Inbox },
   { title: "Processing Queue", url: "/jobs", icon: Workflow },
   { title: "Excel Sync", url: "/excel-sync", icon: FileSpreadsheet },
+  { title: "Deleted Candidates", url: "/deleted-candidates", icon: UserX },
   { title: "Review Required", url: "/review", icon: ClipboardCheck },
   { title: "Activity Logs", url: "/activity", icon: Activity },
   { title: "Settings", url: "/settings", icon: Settings },

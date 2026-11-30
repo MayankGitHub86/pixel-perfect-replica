@@ -61,6 +61,19 @@ export function useUpdateCandidate() {
     onError,
   });
 }
+
+export function useDeleteCandidate() {
+  const { api } = useDataMode();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteCandidate(id),
+    onSuccess: (result) => { 
+      qc.invalidateQueries(); 
+      toast.success(result.message || "Candidate deleted successfully"); 
+    },
+    onError,
+  });
+}
 export function useUpdateApplicationStatus() {
   const { api } = useDataMode();
   const qc = useQueryClient();
@@ -89,5 +102,29 @@ export function useExcelAction(kind: "test" | "run") {
       toast.success(kind === "test" ? (r.message ?? "Connection OK") : `Backend queued ${r.queued ?? 0} rows`);
     },
     onError,
+  });
+}
+
+export function useDeletedCandidates(query: ListQuery) {
+  const { api } = useDataMode();
+  return useQuery({
+    queryKey: ["deleted-candidates", query],
+    queryFn: () => api.listDeletedCandidates(query),
+  });
+}
+
+export function useExcelInspect() {
+  const { api } = useDataMode();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.excelInspect(),
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["excel-status"] });
+      qc.invalidateQueries({ queryKey: ["deleted-candidates"] });
+      toast.success(data.isInitialBaseline ? "Baseline snapshot created" : `Inspection complete (${data.activeRemovalsCount} removals tracked)`);
+    },
+    onError: (err: any) => {
+      toast.error("Inspection failed", { description: err?.message });
+    },
   });
 }

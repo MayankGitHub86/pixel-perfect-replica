@@ -51,6 +51,12 @@ const MAP: Record<string, [string, Tone]> = {
   failure: ["Failure", "danger"],
   info: ["Info", "info"],
   partial: ["Partial", "warning"],
+  DETECTED_REMOVAL: ["Detected Removal", "warning"],
+  EXCLUDED: ["Excluded", "danger"],
+  RESTORED: ["Restored", "success"],
+  EXCEL: ["Excel", "info"],
+  DATABASE: ["Database", "primary"],
+  SYSTEM: ["System", "neutral"],
 };
 
 export const STATUS_LABEL = (s: string) => MAP[s]?.[0] ?? s;

@@ -2,6 +2,8 @@
 // Accurate rule-based and heuristic extraction of candidate profiles from resume text and email metadata.
 // Strictly adheres to: "Never invent missing details. Use null for unavailable fields."
 
+import { extractEducation, formatEducationForExcel, type EducationQualification } from './educationExtractor';
+
 export interface ExtractedCandidate {
   name: string | null;
   email: string | null;
@@ -12,12 +14,15 @@ export interface ExtractedCandidate {
   college: string | null;
   graduationYear: number | null;
   experienceYears: number | null;
+  experience: string | null; // Full experience text description
   projects: string[];
   certifications: string[];
   appliedRole: string | null;
   confidence: number;
   reviewFields: string[];
   processingStatus: 'processed' | 'needs_review';
+  // Advanced education extraction
+  educationQualifications?: EducationQualification[];
 }
 
 const COMMON_SKILLS = [
@@ -31,13 +36,25 @@ const COMMON_SKILLS = [
   'Tailwind CSS', 'HTML', 'CSS', 'Jest', 'Vitest', 'Cypress', 'Playwright',
   'Power BI', 'DAX', 'Power Query', 'Advanced Excel', 'Excel', 'Requirement Analysis',
   'Tableau', 'MIS Reporting', 'Data Analytics', 'Business Analysis',
+  // HR and Training Skills
+  'Training', 'Learning & Development', 'L&D', 'HR Operations', 'Talent Management',
+  'Performance Management', 'Employee Engagement', 'Onboarding', 'Compliance',
+  'HRIS', 'Leadership Development', 'Coaching', 'Mentoring', 'Instructional Design',
+  'Facilitation', 'Curriculum Development', 'Succession Planning', 'Change Management',
+  'Organizational Development', 'Payroll', 'Recruitment', 'Talent Acquisition',
+  'Employee Relations', 'Benefits Administration', 'HR Analytics', 'HRMS',
+  'SAP HR', 'Workday', 'ADP', 'BambooHR', 'Oracle HCM',
+  // Communication and Soft Skills
+  'Communication', 'Presentation', 'Public Speaking', 'Team Leadership',
+  'Project Management', 'Agile', 'Scrum', 'Strategic Planning',
 ];
 
 const DEGREE_PATTERNS = [
-  /\b(b\.?tech(?:nology)?|b\.?e\.?|bachelor of (?:technology|engineering|science|arts|business))\b/i,
-  /\b(m\.?tech(?:nology)?|m\.?e\.?|master of (?:technology|engineering|science|arts|computer applications))\b/i,
-  /\b(b\.?c\.?a\.?|m\.?c\.?a\.?|m\.?b\.?a\.?|b\.?sc|m\.?sc|b\.?com|m\.?com|ph\.?d\.?)\b/i,
-  /\b(bachelor'?s degree|master'?s degree|diploma)\b/i,
+  /\b(b\.?tech(?:nology)?|b\.?e\.?|bachelor of (?:technology|engineering|science|arts|business|commerce))\b/i,
+  /\b(bachelor'?s (?:degree )?in (?:technology|engineering|science|arts|business|commerce|computer (?:science|applications)))\b/i,
+  /\b(m\.?tech(?:nology)?|m\.?e\.?|master of (?:technology|engineering|science|arts|computer applications|business administration))\b/i,
+  /\b(b\.?c\.?a\.?|m\.?c\.?a\.?|m\.?b\.?a\.?|b\.?sc|m\.?sc|b\.?com|m\.?com|ph\.?d\.?|pgdm)\b/i,
+  /\b(bachelor'?s degree|master'?s degree|diploma|post\s*graduate\s*diploma)\b/i,
 ];
 
 const COLLEGE_PATTERNS = [
@@ -69,18 +86,54 @@ export function extractPhone(text: string): string | null {
 
 /**
  * Extract candidate location / address if genuinely present in the text.
+ * Priority: Personal/contact location first, NOT employment/internship locations.
  */
 export function extractLocation(text: string): string | null {
-  // Look for location pattern in contact lines or address lines
-  // Exclude technical tools or skills lists (e.g. Git, VS Code, Python, etc.)
-  const locMatch = text.match(/\b([A-Za-z0-9\s,.-]+,\s*(?:Ahmedabad|Mumbai|Pune|Bengaluru|Bangalore|Hyderabad|Delhi|Noida|Gurgaon|Gurugram|Chennai|Kolkata|Gujarat|Maharashtra|Karnataka|Tamil Nadu|Telangana|Uttar Pradesh|Haryana|Punjab|India))\b/i);
-  if (locMatch) {
-    const clean = locMatch[0].trim().replace(/[\r\n]+/g, ' ');
-    // Exclude if it looks like technical tools or skills list
-    if (clean.length <= 100 && !/\b(?:git|vs|code|tools?|languages?|frameworks?|platforms?|libraries|skills)\b/i.test(clean)) {
+  // CRITICAL: Extract header/contact section first (first 500 chars typically contain personal details)
+  const headerSection = text.substring(0, 500);
+  
+  // Strategy 1: Look in header for location with Indian cities or "India"
+  const headerLocationMatch = headerSection.match(/\b([A-Za-z0-9\s,.-]+[,]\s*(?:Ahmedabad|Mumbai|Pune|Bengaluru|Bangalore|Hyderabad|Delhi|Noida|Gurgaon|Gurugram|Chennai|Kolkata|Faridabad|Jaipur|Lucknow|Kanpur|Indore|Bhopal|Gujarat|Maharashtra|Karnataka|Tamil Nadu|Telangana|Uttar Pradesh|Haryana|Punjab|Rajasthan|Madhya Pradesh|India))\b/i);
+  if (headerLocationMatch) {
+    let clean = headerLocationMatch[0].trim().replace(/[\r\n]+/g, ' ');
+    // Remove "link" artifact from PDF hyperlinks
+    clean = clean.replace(/\blink\s+/gi, '').trim();
+    // Exclude if it contains technical/job keywords (likely not personal address)
+    if (clean.length <= 100 && !/\b(?:internship?|intern|software|development|engineer|position|role|company|organization|employer)\b/i.test(clean)) {
       return clean;
     }
   }
+  
+  // Strategy 2: Look for explicit location/address labels in header
+  const labeledLocationMatch = headerSection.match(/\b(?:address|location|residence|city|based\s+in)[:\s]+([A-Za-z0-9\s,.-]+(?:India|Gujarat|Maharashtra|Karnataka|Haryana|Punjab))\b/i);
+  if (labeledLocationMatch) {
+    let clean = labeledLocationMatch[1].trim().replace(/[\r\n]+/g, ' ');
+    clean = clean.replace(/\blink\s+/gi, '').trim();
+    if (clean.length <= 100) {
+      return clean;
+    }
+  }
+  
+  // Strategy 3: AVOID employment/experience section locations
+  // Only search full text if header didn't have location, and exclude experience sections
+  const experienceSection = text.match(/(?:EXPERIENCE|WORK\s+EXPERIENCE|PROFESSIONAL\s+EXPERIENCE|EMPLOYMENT|INTERNSHIPS?)\b[:\s]*([\s\S]*?)(?=(?:EDUCATION|PROJECTS?|SKILLS|CERTIFICATIONS?|$))/i);
+  const expText = experienceSection ? experienceSection[1] : '';
+  
+  // Search in non-experience text for location
+  const nonExpText = expText ? text.replace(expText, '') : text;
+  
+  const generalLocationMatch = nonExpText.match(/\b([A-Za-z0-9\s,.-]+[,]\s*(?:Ahmedabad|Mumbai|Pune|Bengaluru|Bangalore|Hyderabad|Delhi|Noida|Gurgaon|Gurugram|Chennai|Kolkata|Faridabad|India))\b/i);
+  if (generalLocationMatch) {
+    let candidate = generalLocationMatch[0].trim().replace(/[\r\n]+/g, ' ');
+    candidate = candidate.replace(/\blink\s+/gi, '').trim();
+    if (candidate.length <= 60 && candidate.length >= 5) {
+      // Exclude if contains internship/employment keywords
+      if (!/\b(?:internship?|intern|software|development|engineer|position|role|company|git|github|code|tools?|languages?|frameworks?|skills)\b/i.test(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  
   return null;
 }
 
@@ -91,13 +144,25 @@ export function extractName(text: string, emailFrom?: string): string | null {
   // Check first 5 non-empty lines of resume
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
   for (const line of lines.slice(0, 5)) {
-    // Exclude header words
+    // Exclude header words and job titles
     if (/^(curriculum vitae|resume|profile|contact|summary|objective|page \d)/i.test(line)) {
       continue;
     }
-    // Clean name should be 2 to 4 capitalized words, alphabetic only
-    if (/^[A-Z][a-zA-Z'.]+(?:\s+[A-Z][a-zA-Z'.]+){1,3}$/.test(line)) {
-      return line;
+    // Exclude common job titles that might appear before name
+    if (/^(designer|developer|engineer|manager|analyst|consultant|specialist|coordinator|administrator|programmer|architect|lead|senior|junior|intern)\b/i.test(line)) {
+      continue;
+    }
+    
+    // Extract first 2-4 words from the line (name is usually at the start)
+    const words = line.split(/\s+/);
+    for (let wordCount = 2; wordCount <= Math.min(4, words.length); wordCount++) {
+      const candidate = words.slice(0, wordCount).join(' ');
+      
+      // Clean name should be 2 to 4 capitalized words
+      // Handle both "John Doe" and "JOHN DOE" formats
+      if (/^[A-Z][A-Za-z'.]*(?:\s+[A-Z][A-Za-z'.]*){1,3}$/.test(candidate)) {
+        return candidate;
+      }
     }
   }
 
@@ -202,6 +267,19 @@ export function extractGraduationYear(text: string): number | null {
       if (range) {
         const endYear = parseInt(range[2], 10);
         if (!isNaN(endYear) && endYear >= 1980 && endYear <= 2035) return endYear;
+      }
+      // Check for "Present"/"Current" ONLY if no explicit end year found
+      const presentMatch = line.match(/(\b(?:19|20)\d{2}\b)\s*[-–—to]+\s*(?:Present|Current|Ongoing|Now)/i);
+      if (presentMatch) {
+        // Only calculate expected graduation if we're in education section
+        if (eduText) {
+          const startYear = parseInt(presentMatch[1], 10);
+          if (!isNaN(startYear) && startYear >= 1980 && startYear <= new Date().getFullYear()) {
+            // Return null for ongoing education - don't fabricate future year
+            // unless explicitly stated
+            return null;
+          }
+        }
       }
       const singleYear = line.match(/\b(?:19|20)\d{2}\b/);
       if (singleYear && !line.includes('-') && !line.includes('–')) {
@@ -437,6 +515,98 @@ export function extractExperienceYears(text: string, referenceDate: Date = new D
 }
 
 /**
+ * Extract full experience section text from resume and create a refined summary.
+ * Returns a concise, recruiter-friendly summary (not raw copy).
+ */
+export function extractExperienceText(text: string): string | null {
+  // Match experience section
+  const expMatch = text.match(/(?:^|\r?\n)\s*(?:EXPERIENCE|WORK\s+EXPERIENCE|PROFESSIONAL\s+EXPERIENCE|EMPLOYMENT|INTERNSHIPS?)\b[:\s]*([\s\S]*?)(?=(?:\r?\n\s*(?:EDUCATION|PROJECTS?|SKILLS|TECHNICAL\s+SKILLS|CERTIFICATIONS?|ACHIEVEMENTS?|AWARDS?|$)))/i);
+  
+  if (!expMatch || !expMatch[1]) return null;
+  
+  const expText = expMatch[1].trim();
+  
+  if (expText.length < 50) return null;
+  
+  // Parse experience entries
+  const entries: string[] = [];
+  const lines = expText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+  
+  let currentEntry: {company?: string, title?: string, dates?: string, details: string[]} | null = null;
+  
+  for (const line of lines) {
+    // Detect company/title line (e.g., "Software Intern at Company A" or "Company A | Software Intern")
+    const companyTitleMatch = line.match(/^(.+?)\s+(?:at|—|–|-|\|)\s+(.+?)(?:\s+[|\u2013\u2014-]\s+(.+?))?$/);
+    
+    if (companyTitleMatch) {
+      // Save previous entry
+      if (currentEntry && currentEntry.company) {
+        entries.push(formatExperienceEntry(currentEntry));
+      }
+      
+      // Start new entry
+      const [, part1, part2, dates] = companyTitleMatch;
+      
+      // Determine which part is title vs company
+      const isCompanyFirst = /(?:Ltd|Inc|Corp|Technologies|Systems|Solutions|Company|Group)\b/i.test(part2);
+      
+      currentEntry = {
+        company: isCompanyFirst ? part2 : part1,
+        title: isCompanyFirst ? part1 : part2,
+        dates: dates || '',
+        details: [],
+      };
+    } else if (currentEntry && (line.startsWith('•') || line.startsWith('-') || line.startsWith('*'))) {
+      // Bullet point detail
+      const detail = line.replace(/^[•\-*]\s*/, '').trim();
+      if (detail.length > 10 && detail.length < 200) {
+        currentEntry.details.push(detail);
+      }
+    } else if (currentEntry && /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Q\d|\d{4})/i.test(line)) {
+      // Date line
+      currentEntry.dates = line;
+    }
+  }
+  
+  // Save last entry
+  if (currentEntry && currentEntry.company) {
+    entries.push(formatExperienceEntry(currentEntry));
+  }
+  
+  if (entries.length === 0) {
+    // Fallback: return cleaned text if can't parse structure
+    const cleaned = lines.slice(0, 15).join('\n'); // Max 15 lines
+    return cleaned.length >= 50 && cleaned.length <= 1500 ? cleaned : null;
+  }
+  
+  return entries.join('\n\n');
+}
+
+function formatExperienceEntry(entry: {company?: string, title?: string, dates?: string, details: string[]}): string {
+  const parts: string[] = [];
+  
+  // Title and company
+  if (entry.title && entry.company) {
+    parts.push(`${entry.title} at ${entry.company}`);
+  } else if (entry.company) {
+    parts.push(entry.company);
+  }
+  
+  // Dates
+  if (entry.dates) {
+    parts[0] += ` (${entry.dates})`;
+  }
+  
+  // Add top 2-3 key details
+  const keyDetails = entry.details.slice(0, 3);
+  if (keyDetails.length > 0) {
+    parts.push(...keyDetails.map(d => `• ${d}`));
+  }
+  
+  return parts.join('\n');
+}
+
+/**
  * Extract applied role from subject or text.
  */
 export function extractAppliedRole(text: string, subject?: string): string | null {
@@ -455,22 +625,77 @@ export function extractAppliedRole(text: string, subject?: string): string | nul
  */
 export function extractCandidateInfo(
   resumeText: string,
-  emailMetadata?: { subject?: string; from?: string; body?: string }
+  emailMetadata?: { subject?: string; from?: string; body?: string },
+  pages?: Array<{ text: string; pageType: string; ocrApplied?: boolean }>
 ): ExtractedCandidate {
   const combinedText = `${emailMetadata?.subject || ''}\n${emailMetadata?.body || ''}\n${resumeText}`;
 
-  const email = extractEmail(combinedText) || (emailMetadata?.from ? extractEmail(emailMetadata.from) : null);
+  // Extract information from multi-page documents (certificates, marksheets, etc.)
+  let certificateTexts = '';
+  let marksheetTexts = '';
+  if (pages && pages.length > 0) {
+    const certificatePages = pages.filter(p => p.pageType === 'certificate');
+    const marksheetPages = pages.filter(p => p.pageType === 'marksheet');
+    
+    if (certificatePages.length > 0) {
+      certificateTexts = certificatePages.map(p => p.text).join('\n');
+    }
+    if (marksheetPages.length > 0) {
+      marksheetTexts = marksheetPages.map(p => p.text).join('\n');
+    }
+  }
+
+  // Combine all text sources for comprehensive extraction
+  const allDocumentText = `${combinedText}\n${certificateTexts}\n${marksheetTexts}`;
+
+  // ===== ADVANCED EDUCATION EXTRACTION =====
+  // Extract all formal qualifications (Bachelor's, Master's, PhD) with structured data
+  const educationPages = pages?.map(p => ({ text: p.text, pageNumber: p.pageType === 'resume' ? 1 : 2 }));
+  const educationQualifications = extractEducation(allDocumentText, educationPages);
+
+  // CRITICAL: Only extract candidate email from resume text itself, NEVER use sender email as fallback
+  const email = extractEmail(resumeText);
   const phone = extractPhone(combinedText);
-  const name = extractName(resumeText, emailMetadata?.from);
+  // Extract name from resume text only, do not use sender email display name
+  const name = extractName(resumeText, undefined);
   const location = extractLocation(combinedText);
   const skills = extractSkills(combinedText);
-  const degree = extractDegree(combinedText);
-  const college = extractCollege(combinedText);
-  const graduationYear = extractGraduationYear(combinedText);
+  
+  // Try to extract degree from resume first, then from certificates/marksheets
+  let degree = extractDegree(combinedText);
+  if (!degree && (certificateTexts || marksheetTexts)) {
+    degree = extractDegree(certificateTexts + '\n' + marksheetTexts);
+  }
+  
+  // Try to extract college from resume first, then from certificates/marksheets
+  let college = extractCollege(combinedText);
+  if (!college && (certificateTexts || marksheetTexts)) {
+    college = extractCollege(certificateTexts + '\n' + marksheetTexts);
+  }
+  
+  // Try to extract graduation year from resume first, then from certificates/marksheets
+  let graduationYear = extractGraduationYear(combinedText);
+  if (!graduationYear && (certificateTexts || marksheetTexts)) {
+    graduationYear = extractGraduationYear(certificateTexts + '\n' + marksheetTexts);
+  }
+  
+  // If advanced education extraction succeeded, use highest degree for backward compatibility
+  if (educationQualifications.length > 0) {
+    const highest = educationQualifications[0]; // Already sorted by level
+    
+    // Update legacy fields only if not already populated
+    if (!degree) degree = highest.degree;
+    if (!college) college = highest.institution || null;
+    if (!graduationYear) graduationYear = highest.completionYear || highest.expectedYear || null;
+  }
+  
   const experienceYears = extractExperienceYears(combinedText);
+  const experience = extractExperienceText(resumeText);
   const appliedRole = extractAppliedRole(resumeText, emailMetadata?.subject);
   const projects = extractProjects(resumeText);
-  const certifications = extractCertifications(resumeText);
+  
+  // Extract certifications from all document pages
+  const certifications = extractCertifications(allDocumentText);
 
   // Confidence computation
   let score = 0;
@@ -501,12 +726,14 @@ export function extractCandidateInfo(
     college,
     graduationYear,
     experienceYears,
+    experience,
     projects,
     certifications,
     appliedRole,
     confidence,
     reviewFields,
     processingStatus,
+    educationQualifications, // Advanced multi-degree data
   };
 }
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app';
 import { prisma } from '../lib/db';
+import crypto from 'crypto';
 
 const app = createApp();
 
@@ -21,6 +22,7 @@ describe('Candidate & Application APIs', () => {
     // Create a real test candidate
     const candidate = await prisma.candidate.create({
       data: {
+        id: crypto.randomUUID(),
         name: 'Test Candidate',
         email: 'test.cand@example.com',
         phone: '+1 555-0100',
@@ -32,27 +34,32 @@ describe('Candidate & Application APIs', () => {
         processingStatus: 'needs_review',
         interviewStatus: 'not_scheduled',
         reviewFields: ['college', 'graduationYear'],
+        updatedAt: new Date(),
       },
     });
     testCandidateId = candidate.id;
 
     const application = await prisma.application.create({
       data: {
+        id: crypto.randomUUID(),
         candidateId: candidate.id,
         role: 'Software Engineer',
         sourceEmail: 'test.cand@example.com',
         status: 'new',
+        updatedAt: new Date(),
       },
     });
     testApplicationId = application.id;
 
     const job = await prisma.processingJob.create({
       data: {
+        id: crypto.randomUUID(),
         type: 'field_extraction',
         related: 'Test Job',
         status: 'failed',
         attempts: 1,
         lastError: 'Parse timeout',
+        updatedAt: new Date(),
       },
     });
     testJobId = job.id;

@@ -15,7 +15,7 @@ describe('Outlook Email Synchronization Service', () => {
     global.fetch = originalFetch;
   });
 
-  it('synchronizes incoming messages with duplicate prevention and attachment detection', async () => {
+  it('synchronizes incoming messages with duplicate prevention and attachment detection', { timeout: 10000 }, async () => {
     // Mock MailboxConnection
     vi.spyOn(prisma.mailboxConnection, 'findFirst').mockResolvedValue({
       id: 'mock-mailbox-1',

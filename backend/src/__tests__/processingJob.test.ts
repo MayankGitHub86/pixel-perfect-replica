@@ -40,14 +40,13 @@ describe('ProcessingJob Model & Creation', () => {
 
   it('should fail to create ProcessingJob without id', async () => {
     try {
-      // @ts-expect-error - Testing missing required field
       const result = await prisma.processingJob.create({
         data: {
           type: 'email_ingest',
           status: 'queued',
           related: 'Test',
           updatedAt: new Date(),
-        }
+        } as any
       });
       expect.fail('Should have thrown validation error');
     } catch (err: any) {

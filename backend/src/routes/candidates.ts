@@ -126,6 +126,9 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
         sizeBytes: d.sizeBytes,
         uploadedAt: d.uploadedAt.toISOString(),
         oneDriveUrl: d.oneDriveUrl,
+        graphWebUrl: d.graphWebUrl,
+        isPrimary: d.isPrimary,
+        isLatest: d.isLatest,
         storageKey: d.storageKey,
       })),
       isSample: false,
@@ -237,6 +240,9 @@ candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFuncti
       sizeBytes: d.sizeBytes,
       uploadedAt: d.uploadedAt.toISOString(),
       oneDriveUrl: d.oneDriveUrl,
+      graphWebUrl: d.graphWebUrl,
+      isPrimary: d.isPrimary,
+      isLatest: d.isLatest,
       storageKey: d.storageKey,
     }));
 
@@ -465,8 +471,9 @@ candidateRouter.get('/:id/documents/:docId/download', async (req: Request, res: 
     }
 
     // 2. Try OneDrive if available
-    if (doc.oneDriveUrl) {
-      res.redirect(doc.oneDriveUrl);
+    const targetOneDriveUrl = doc.graphWebUrl || doc.oneDriveUrl;
+    if (targetOneDriveUrl) {
+      res.redirect(targetOneDriveUrl);
       return;
     }
 

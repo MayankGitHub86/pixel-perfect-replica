@@ -18,6 +18,9 @@ Configure: `VITE_API_BASE_URL=https://api.example.com` (public URL only — neve
 | GET | /api/excel-sync/status | Excel Sync, Overview | `ExcelSyncStatus` |
 | POST | /api/excel-sync/test | Excel Sync | `{ ok, message }` |
 | POST | /api/excel-sync/run | Excel Sync | `{ queued }` |
+| POST | /api/excel-sync/inspect | Excel Sync, Deleted Candidates | `{ ok, totalExcelRows, newlyDetectedRemovals, ... }` |
+| GET | /api/excel-sync/deleted-candidates | Deleted Candidates | query: page, pageSize, search, status, source → `Paginated<DeletedCandidateRecord>` |
+| GET | /api/excel-sync/deleted-candidates/:id | Deleted Candidates detail | `DeletedCandidateRecord` |
 | GET | /api/audit-logs | Activity Logs | query: page, pageSize, search, result |
 | GET | /api/integrations/microsoft/status | Settings, top bar | `MicrosoftStatus` |
 | GET | /api/integrations/microsoft/connect | Settings | browser navigates here; backend redirects to Microsoft OAuth |

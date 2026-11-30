@@ -79,3 +79,50 @@ excelRouter.post('/run', async (req: Request, res: Response) => {
     res.status(500).json({ error: { code: 'EXCEL_SYNC_ERROR', message: e.message ?? 'Sync failed' } });
   }
 });
+
+// POST /api/excel-sync/inspect — Safe workbook inspection & deletion tracking
+excelRouter.post('/inspect', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { inspectAndTrackDeletions } = await import('../lib/excelDeletionService');
+    const result = await inspectAndTrackDeletions();
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      ok: false,
+      error: { code: 'EXCEL_INSPECTION_ERROR', message: err.message ?? 'Workbook inspection failed' },
+    });
+  }
+});
+
+// GET /api/excel-sync/deleted-candidates — Paginated list of detected/excluded candidate removals
+excelRouter.get('/deleted-candidates', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { listDeletedCandidates } = await import('../lib/excelDeletionService');
+    const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
+    const pageSize = req.query.pageSize ? parseInt(String(req.query.pageSize), 10) : 10;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const source = typeof req.query.source === 'string' ? req.query.source : undefined;
+
+    const result = await listDeletedCandidates({ page, pageSize, search, status, source });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/excel-sync/deleted-candidates/:id — Detail of a removal record
+excelRouter.get('/deleted-candidates/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { getDeletedCandidateById } = await import('../lib/excelDeletionService');
+    const result = await getDeletedCandidateById(req.params.id);
+    if (!result) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Deletion record not found' } });
+      return;
+    }
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+

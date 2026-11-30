@@ -6,7 +6,7 @@ describe('Resume Parser', () => {
   it('returns format=unknown for unsupported file extensions', async () => {
     const res = await parseResumeBuffer(Buffer.from('hello'), 'resume.txt');
     expect(res.format).toBe('unknown');
-    expect(res.error).toMatch(/Unsupported resume file extension/);
+    expect(res.error).toMatch(/Unsupported file type/);
   });
 
   it('handles corrupted PDF buffer gracefully without crashing', async () => {

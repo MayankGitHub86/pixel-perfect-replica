@@ -77,19 +77,6 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
             pageTypes: parsed.pages.map(p => p.pageType),
           }, 'Multi-page document parsed successfully');
         }
-
-        try {
-          const { uploadResumeToOneDrive } = await import('./attachmentService');
-          const odResult = await uploadResumeToOneDrive(
-            email.candidateId || email.id,
-            validAttachment.filename,
-            fileBuffer,
-            validAttachment.mimeType
-          );
-          resumeUrl = odResult.webUrl;
-        } catch (odErr: any) {
-          logger.warn({ attachmentId: validAttachment.id, error: odErr.message }, 'Failed to upload attachment to OneDrive');
-        }
       } catch (attErr: any) {
         logger.warn({ attachmentId: validAttachment.id, error: attErr.message }, 'Failed to read attachment buffer');
       }
@@ -173,75 +160,88 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
       requestId,
     });
 
-    // CREATE CANDIDATEDOCUMENT RECORD IMMEDIATELY AFTER INGESTION
-    if (resumeUrl && usedAttachmentFilename) {
+    // UPLOAD TO ONEDRIVE & CREATE CANDIDATEDOCUMENT RECORD AFTER INGESTION
+    let createdDocumentId: string | undefined;
+    if (usedAttachmentFilename && usedStorageKey) {
       try {
         const { uploadResumeToOneDrive } = await import('./attachmentService');
-        // Parse driveId and itemId from the Graph response
-        // Format: "DRIVE_ID!ITEM_ID" 
-        const fileBuffer = await readAttachmentFile(usedStorageKey!);
+        const fileBuffer = await readAttachmentFile(usedStorageKey);
+        const mimeType = email.attachments.find(a => a.id === usedAttachmentId)?.mimeType || 'application/octet-stream';
         const odResult = await uploadResumeToOneDrive(
           ingestResult.candidateId,
           usedAttachmentFilename,
           fileBuffer,
-          email.attachments.find(a => a.id === usedAttachmentId)?.mimeType || 'application/octet-stream'
+          mimeType
         );
-        
-        // Extract driveId and itemId from driveItemId
+        resumeUrl = odResult.webUrl;
+
         const [driveId, itemId] = odResult.driveItemId.split('!');
-        
-        // Upsert CandidateDocument with idempotency on (candidateId, driveId, itemId)
-        await prisma.candidateDocument.upsert({
-          where: {
-            candidateId_driveId_itemId: {
+        if (driveId && itemId) {
+          const doc = await prisma.candidateDocument.upsert({
+            where: {
+              candidateId_driveId_itemId: {
+                candidateId: ingestResult.candidateId,
+                driveId,
+                itemId: odResult.driveItemId,
+              },
+            },
+            create: {
+              id: randomUUID(),
               candidateId: ingestResult.candidateId,
-              driveId: driveId || null,
-              itemId: itemId || null,
-            }
-          },
-          create: {
-            id: randomUUID(),
-            candidateId: ingestResult.candidateId,
-            type: path.extname(usedAttachmentFilename).substring(1).toLowerCase() || 'unknown',
-            filename: usedAttachmentFilename,
-            mimeType: email.attachments.find(a => a.id === usedAttachmentId)?.mimeType || 'application/octet-stream',
-            sizeBytes: fileBuffer.length,
-            storageKey: usedStorageKey!,
-            oneDriveUrl: odResult.webUrl,
-            driveId: driveId || null,
-            itemId: itemId || null,
-            graphWebUrl: odResult.webUrl,
-            uploadedAt: new Date(),
-            updatedAt: new Date(),
-            isPrimary: true,  // First document is primary
-            isLatest: true,
-            sourceEmailId: email.id,
-            sourceAttachmentId: usedAttachmentId,
-          },
-          update: {
-            isLatest: true,
-            isPrimary: true,
-            graphWebUrl: odResult.webUrl,
-            uploadedAt: new Date(),
-            updatedAt: new Date(),
-          },
+              type: path.extname(usedAttachmentFilename).substring(1).toLowerCase() || 'unknown',
+              filename: usedAttachmentFilename,
+              mimeType,
+              sizeBytes: fileBuffer.length,
+              storageKey: usedStorageKey,
+              oneDriveUrl: odResult.webUrl,
+              driveId,
+              itemId: odResult.driveItemId,
+              graphWebUrl: odResult.webUrl,
+              uploadedAt: new Date(),
+              updatedAt: new Date(),
+              isPrimary: true,
+              isLatest: true,
+              sourceEmailId: email.id,
+              sourceAttachmentId: usedAttachmentId ?? null,
+            },
+            update: {
+              isLatest: true,
+              isPrimary: true,
+              oneDriveUrl: odResult.webUrl,
+              graphWebUrl: odResult.webUrl,
+              uploadedAt: new Date(),
+              updatedAt: new Date(),
+            },
+          });
+          createdDocumentId = doc.id;
+        }
+
+        await prisma.candidate.update({
+          where: { id: ingestResult.candidateId },
+          data: { resumeUrl: odResult.webUrl, updatedAt: new Date() },
         });
-        
+
         logger.info({
           candidateId: ingestResult.candidateId,
-          documentId: odResult.driveItemId,
+          documentId: createdDocumentId,
+          driveItemId: odResult.driveItemId,
           filename: usedAttachmentFilename,
         }, 'CandidateDocument created with Graph metadata');
       } catch (docErr: any) {
         logger.error({
           candidateId: ingestResult.candidateId,
           error: docErr.message,
-        }, 'Failed to create CandidateDocument record');
+        }, 'Failed to upload resume or create CandidateDocument record');
       }
     }
 
     // Enqueue Excel sync for this candidate automatically
-    await excelSyncQueue.add('sync', { candidateId: ingestResult.candidateId });
+    const activeWb = await prisma.excelWorkbook.findFirst({ select: { id: true } });
+    await excelSyncQueue.add('sync', {
+      candidateId: ingestResult.candidateId,
+      ...(createdDocumentId ? { documentId: createdDocumentId } : {}),
+      ...(activeWb ? { workbookId: activeWb.id } : {}),
+    });
 
     const history = Array.isArray(email.history) ? [...(email.history as any[])] : [];
     history.push({ at: new Date().toISOString(), step: 'field_extraction', status: 'succeeded', message: `Candidate extracted (Status: ${ingestResult.processingStatus})` });
@@ -274,8 +274,14 @@ export const emailWorker = new Worker<EmailProcessingJobData>(
 emailWorker.on('failed', (job, err) => logger.error({ jobId: job?.id, error: err.message }, 'BullMQ email worker job failed'));
 
 // ---- Excel sync queue and worker ----
+export interface ExcelSyncJobData {
+  candidateId: string;
+  documentId?: string;
+  workbookId?: string;
+}
+
 export const EXCEL_SYNC_QUEUE_NAME = 'excel-sync';
-export const excelSyncQueue = new Queue<{ candidateId: string }>(
+export const excelSyncQueue = new Queue<ExcelSyncJobData>(
   EXCEL_SYNC_QUEUE_NAME,
   {
     connection: redis as any,
@@ -288,7 +294,7 @@ export const excelSyncQueue = new Queue<{ candidateId: string }>(
   }
 );
 
-export const excelSyncWorker = new Worker<{ candidateId: string }, boolean>(
+export const excelSyncWorker = new Worker<ExcelSyncJobData, boolean>(
   EXCEL_SYNC_QUEUE_NAME,
   async (job) => {
     const { candidateId } = job.data;
@@ -304,7 +310,7 @@ export const excelSyncWorker = new Worker<{ candidateId: string }, boolean>(
   },
   {
     connection: redis as any,
-    concurrency: 3,
+    concurrency: 1,
     limiter: {
       max: 10, // Maximum 10 jobs per duration
       duration: 10000, // 10 seconds (prevents hammering Graph API)

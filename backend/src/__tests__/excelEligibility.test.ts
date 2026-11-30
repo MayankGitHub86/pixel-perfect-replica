@@ -228,6 +228,11 @@ describe('upsertCandidateRow guard enforcement', () => {
       });
 
       // 3. Mock Graph responses:
+      // 0) createWorkbookSession
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'mock-session-id' }),
+      });
       // a) Worksheet check
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -257,6 +262,11 @@ describe('upsertCandidateRow guard enforcement', () => {
           ok: true,
           json: async () => ({ index: 0, values: [addedRowValues] }),
         };
+      });
+      // e2) closeWorkbookSession
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        status: 204,
       });
       // f) Readback verification
       mockFetch.mockResolvedValueOnce({

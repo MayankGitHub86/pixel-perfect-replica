@@ -347,11 +347,13 @@ integrationRouter.get('/microsoft/callback', async (req: Request, res: Response,
     const connection = await prisma.mailboxConnection.upsert({
       where: { emailAddress: normalizedEmail },
       create: {
+        id: crypto.randomUUID(),
         userId,
         emailAddress: normalizedEmail,
         accessToken: encryptedAccessToken,
         refreshToken: finalRefreshToken,
         tokenExpiresAt,
+        updatedAt: new Date(),
       },
       update: {
         userId,
