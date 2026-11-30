@@ -8,10 +8,12 @@ import { refreshAccessToken } from './tokenRefresh';
 import { logger } from '../logger';
 import { config } from '../config';
 import { ExcelWorkbook } from '@prisma/client';
+import { formatDegreeForExcel, formatCollegeForExcel, formatGraduationYearForExcel } from './educationExtractor';
+import { randomUUID } from 'crypto';
 // Using global fetch (Node 18+). No external import needed.
 
 // Helper to get the latest valid access token (refresh if needed)
-async function getAccessToken(): Promise<string> {
+export async function getAccessToken(): Promise<string> {
   const conn = await prisma.mailboxConnection.findFirst({ orderBy: { createdAt: 'desc' } });
   if (!conn) throw new Error('No mailbox connection found');
   if (new Date() >= new Date(conn.tokenExpiresAt.getTime() - 60000)) {
@@ -45,7 +47,12 @@ export async function ensureWorkbookExists(): Promise<ExcelWorkbook> {
                 listData.value?.find((i: any) => i.name === 'Candidate_Master.xlsx');
   if (found) {
     const wb = await prisma.excelWorkbook.create({
-      data: { driveItemId: found.id, webUrl: found.webUrl },
+      data: { 
+        id: randomUUID(),
+        driveItemId: found.id, 
+        webUrl: found.webUrl,
+        updatedAt: new Date(),
+      },
     });
     return wb;
   }
@@ -264,20 +271,18 @@ export async function checkCandidateExcelEligibility(
     return { eligible: false, reason: 'Candidate lacks sourceEmailId provenance link' };
   }
 
-  // 5. Verify sourceEmailId resolves to an actual EmailMessage in PostgreSQL
+  // 5. Verify candidate is linked to an actual EmailMessage in PostgreSQL
+  // Use candidateId lookup (not sourceEmailId) because sourceEmailId may contain email address, not UUID
   const emailMessage = await prisma.emailMessage.findFirst({
     where: {
-      OR: [
-        { id: candidate.sourceEmailId },
-        { messageId: candidate.sourceEmailId },
-      ],
+      candidateId: candidate.id,
     },
   });
 
   if (!emailMessage) {
     return {
       eligible: false,
-      reason: `sourceEmailId "${candidate.sourceEmailId}" does not resolve to an EmailMessage record`,
+      reason: `No EmailMessage found linked to candidateId "${candidate.id}"`,
     };
   }
 
@@ -313,78 +318,108 @@ export async function upsertCandidateRow(candidateId: string): Promise<boolean> 
   const tableCols = await ensureWorksheetAndTable(workbook.driveItemId);
   const base = `https://graph.microsoft.com/v1.0/me/drive/items/${workbook.driveItemId}/workbook`;
 
-  // Fetch candidate from DB
+  // Fetch candidate from DB (including education records and documents)
   const candidate = await prisma.candidate.findUnique({
     where: { id: candidateId },
-    include: { attachments: true },
+    include: { 
+      attachments: true,
+      candidateEducation: {
+        orderBy: [
+          { degree: 'desc' }, // PhD > Masters > Bachelors
+          { completionYear: 'desc' }, // Newest first
+        ],
+      },
+      candidateDocuments: {
+        orderBy: { uploadedAt: 'desc' },
+      },
+    },
   });
   if (!candidate) throw new Error(`Candidate ${candidateId} not found`);
 
   // Fetch source email for provenance
+  // Note: sourceEmailId now contains the actual sender email address, not a UUID
+  // Look up the EmailMessage by candidateId instead
   let sourceEmail: { subject: string; receivedAt: Date; fromEmail?: string } | null = null;
-  if (candidate.sourceEmailId) {
-    sourceEmail = await prisma.emailMessage.findFirst({
-      where: {
-        OR: [
-          { id: candidate.sourceEmailId },
-          { messageId: candidate.sourceEmailId },
-        ],
-      },
-    });
-  }
+  sourceEmail = await prisma.emailMessage.findFirst({
+    where: { candidateId: candidate.id },
+    orderBy: { receivedAt: 'desc' }
+  });
 
   // Ensure OneDrive resume upload if needed
   let resumeHyperlink = '';
-  let resumeUrl = candidate.resumeUrl;
-  if (!resumeUrl && candidate.resumeRef && candidate.resumeFileName) {
-    try {
-      const fs = await import('fs');
-      if (fs.existsSync(candidate.resumeRef)) {
-        const fileBuffer = fs.readFileSync(candidate.resumeRef);
-        const { uploadResumeToOneDrive } = await import('./attachmentService');
-        const odResult = await uploadResumeToOneDrive(candidate.id, candidate.resumeFileName, fileBuffer);
-        resumeUrl = odResult.webUrl;
-        await prisma.candidate.update({
-          where: { id: candidate.id },
-          data: { resumeUrl: odResult.webUrl },
-        });
-      }
-    } catch (odErr: any) {
-      logger.warn({ candidateId, err: odErr.message }, 'Failed on-the-fly OneDrive resume upload during Excel sync');
-    }
+  
+  // PRIMARY CV SELECTION: Use verified primary document
+  const primaryDoc = await prisma.candidateDocument.findFirst({
+    where: {
+      candidateId: candidate.id,
+      isPrimary: true,
+      isLatest: true,
+    },
+  });
+
+  if (primaryDoc && primaryDoc.graphWebUrl) {
+    // Use primary document's verified Graph URL
+    resumeHyperlink = `=HYPERLINK("${primaryDoc.graphWebUrl}", "View CV — ${primaryDoc.filename}")`;
+  } else if (candidate.resumeUrl) {
+    // Fallback to legacy resumeUrl if no primary document
+    resumeHyperlink = `=HYPERLINK("${candidate.resumeUrl}", "View Resume")`;
+  } else {
+    // No document available
+    resumeHyperlink = '';
   }
 
-  if (candidate.resumeFileName || candidate.resumeRef || candidate.resumeUrl) {
-    const backendUrl = getBackendPublicUrl();
-    if (backendUrl) {
-      // Dynamic structured reference hyperlink ensuring each candidate gets their own candidate-specific download
-      resumeHyperlink = `=IF([@id]="", "", HYPERLINK("${backendUrl}/api/candidates/" & [@id] & "/resume", "Download CV"))`;
-    } else {
-      // Production without BACKEND_PUBLIC_URL configured: leave blank rather than write localhost
-      logger.warn(
-        { candidateId },
-        'BACKEND_PUBLIC_URL not configured in production — Excel resume hyperlink left blank'
-      );
-    }
+  // ===== FORMAT EDUCATION FOR ALL THREE EXCEL COLUMNS =====
+  // Convert CandidateEducation records to formatted strings for degree, college, graduationYear columns
+  // CRITICAL: Maintain consistent order across all three columns - each position corresponds to same education record
+  
+  let degreeValue = '';
+  let collegeValue = '';
+  let graduationYearValue = '';
+  
+  if (candidate.candidateEducation && candidate.candidateEducation.length > 0) {
+    // Map Prisma CandidateEducation to EducationQualification format
+    const educationQualifications = candidate.candidateEducation.map((edu: any) => ({
+      degree: edu.degree,
+      specialization: edu.specialization || undefined,
+      institution: edu.institution || undefined,
+      startYear: edu.startYear || undefined,
+      completionYear: edu.completionYear || undefined,
+      expectedYear: edu.expectedYear || undefined,
+      status: (edu.status as 'completed' | 'pursuing' | 'discontinued' | 'unclear') || 'unclear',
+      confidence: edu.confidence,
+      sourceText: edu.sourceText || '',
+      pageNumber: edu.pageNumber || undefined,
+    }));
+    
+    // Format all three columns with consistent ordering
+    degreeValue = formatDegreeForExcel(educationQualifications);
+    collegeValue = formatCollegeForExcel(educationQualifications);
+    graduationYearValue = formatGraduationYearForExcel(educationQualifications);
   }
+
+  // Fallback to legacy single-value fields if no advanced education data
+  if (!degreeValue) degreeValue = candidate.degree ?? '';
+  if (!collegeValue) collegeValue = candidate.college ?? '';
+  if (!graduationYearValue) graduationYearValue = candidate.graduationYear?.toString() ?? '';
 
   // Build row mapping candidate fields to columns
   const fieldMap: Record<string, any> = {
     id: candidate.id ?? '',
     name: candidate.name ?? '',
     email: candidate.email ?? '',
-    phone: candidate.phone ?? '',
+    phone: candidate.phone ? `'${candidate.phone}` : '', // Prefix with ' to force text format in Excel
     location: candidate.location ?? '',
     appliedRole: candidate.appliedRole ?? '',
-    degree: candidate.degree ?? '',
-    college: candidate.college ?? '',
-    graduationYear: candidate.graduationYear?.toString() ?? '',
+    degree: degreeValue, // MULTI-DEGREE FORMAT: "B.Tech - CS; M.Tech - DS; PhD - AI"
+    college: collegeValue, // MULTI-COLLEGE FORMAT: "IIT Delhi; IIT Bombay; Stanford"
+    graduationYear: graduationYearValue, // MULTI-YEAR FORMAT: "2021; 2023; Expected 2027"
     experienceYears: candidate.experienceYears != null ? candidate.experienceYears.toString() : '',
+    Experience: candidate.experience ?? '',  // Full experience text
     skills: candidate.skills?.join(', ') ?? '',
     confidenceScore: '',
     reviewStatus: '',
     applicationStatus: '',
-    sourceEmailId: candidate.sourceEmailId ?? '',
+    sourceEmailId: sourceEmail?.fromEmail ?? candidate.sourceEmailId ?? '',
     receivedAt: candidate.receivedAt != null ? toExcelSerialDate(candidate.receivedAt) : '',
     updatedAt: candidate.updatedAt != null ? toExcelSerialDate(candidate.updatedAt) : '',
     resumeFileName: candidate.resumeFileName ?? '',
@@ -419,10 +454,11 @@ export async function upsertCandidateRow(candidateId: string): Promise<boolean> 
       // Only preserve non-managed / custom columns (e.g. manual Experience notes, Reference Type, Referrer details)
       const managedFields = new Set([
         'id', 'name', 'email', 'phone', 'location', 'appliedRole',
-        'degree', 'college', 'graduationYear', 'experienceYears',
+        'degree', 'college', 'graduationYear', 'experienceYears', 'Experience',
         'skills', 'resumeFileName', 'resumeLink', 'sourceEmailId',
         'receivedAt', 'updatedAt', 'sourceEmailSubject', 'sourceEmailReceivedAt',
-        'extractionStatus'
+        'extractionStatus',
+        'confidenceScore', 'reviewStatus'  // applicationStatus removed - manually maintained in Excel
       ]);
       for (let c = 0; c < row.length; c++) {
         const colName = targetCols[c];
@@ -462,6 +498,163 @@ export async function upsertCandidateRow(candidateId: string): Promise<boolean> 
     logger.info({ candidateId }, 'Inserted new Excel candidate row');
   }
 
+  // READBACK VERIFICATION WITH RETRY: Fetch the row we just wrote and verify it matches
+  // Use bounded retries to handle read-after-write consistency issues with Microsoft Graph
+  const MAX_READBACK_RETRIES = 3;
+  const READBACK_RETRY_DELAYS = [500, 1500, 3000]; // milliseconds
+  
+  let readbackSuccess = false;
+  let lastReadbackError: string | null = null;
+
+  for (let attempt = 0; attempt < MAX_READBACK_RETRIES; attempt++) {
+    if (attempt > 0) {
+      // Wait before retry
+      await new Promise(resolve => setTimeout(resolve, READBACK_RETRY_DELAYS[attempt - 1]));
+      logger.info({ candidateId, attempt }, 'Retrying readback verification...');
+    }
+
+    try {
+      const verifyRes = await fetch(`${base}/tables/CandidateTable/rows`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      
+      if (!verifyRes.ok) {
+        lastReadbackError = `HTTP ${verifyRes.status}`;
+        logger.warn({ candidateId, status: verifyRes.status, attempt }, 'Readback fetch failed');
+        continue;
+      }
+
+      const verifyData: any = await verifyRes.json();
+      const allRows = verifyData.value || [];
+      
+      // Find ALL rows with this candidateId (should be exactly one)
+      const matchingRows = allRows.filter((r: any) => r.values?.[0]?.[0] === candidate.id);
+      
+      if (matchingRows.length === 0) {
+        lastReadbackError = 'Row not found in Excel after write (possible eventual consistency delay)';
+        logger.warn({ candidateId, attempt }, lastReadbackError);
+        continue; // Retry
+      }
+
+      if (matchingRows.length > 1) {
+        // CRITICAL: Duplicate candidateId rows detected
+        logger.error(
+          { candidateId, duplicateCount: matchingRows.length, rowIndexes: matchingRows.map((r: any) => r.index) },
+          'DUPLICATE ROWS DETECTED: Multiple rows with same candidateId in Excel'
+        );
+        await prisma.excelSyncRun.create({
+          data: {
+            candidateId: candidate.id,
+            status: 'failed',
+            result: 'duplicate_rows',
+            rows: matchingRows.length,
+            message: `Duplicate candidateId detected: ${matchingRows.length} rows found for ${candidate.id}`,
+          },
+        });
+        return false;
+      }
+
+      // Verify critical fields match
+      const writtenRow = matchingRows[0];
+      const [writtenId, writtenName, writtenEmail, writtenPhone] = writtenRow.values[0];
+      
+      // Normalize for comparison
+      const normalizeEmail = (email: string | null | undefined): string => 
+        (email || '').toLowerCase().trim();
+      
+      const normalizePhone = (phone: string | number | null | undefined): string => {
+        if (phone === null || phone === undefined || phone === '') return '';
+        // Convert to string, preserving leading zeros
+        let phoneStr = String(phone).trim();
+        // Remove leading quote (Excel text format marker)
+        if (phoneStr.startsWith("'")) {
+          phoneStr = phoneStr.substring(1);
+        }
+        // Remove common formatting characters for comparison
+        return phoneStr.replace(/[\s\-\(\)\.]/g, '');
+      };
+
+      const idMatch = writtenId === candidate.id;
+      const nameMatch = writtenName === (candidate.name || '');
+      const emailMatch = normalizeEmail(writtenEmail) === normalizeEmail(candidate.email);
+      const phoneMatch = normalizePhone(writtenPhone) === normalizePhone(candidate.phone);
+
+      if (!idMatch) {
+        lastReadbackError = `ID mismatch: expected "${candidate.id}", got "${writtenId}"`;
+        logger.error({ candidateId, expected: candidate.id, actual: writtenId }, 'READBACK FAILED: ID mismatch');
+        break; // Don't retry for ID mismatch - this is a critical error
+      }
+
+      if (!nameMatch) {
+        lastReadbackError = `Name mismatch: expected "${candidate.name}", got "${writtenName}"`;
+        logger.error({ candidateId, expected: candidate.name, actual: writtenName }, 'READBACK FAILED: Name mismatch');
+        // Continue to check other fields
+      }
+
+      if (!emailMatch) {
+        lastReadbackError = `Email mismatch: expected "${candidate.email}", got "${writtenEmail}"`;
+        logger.error(
+          { candidateId, expected: candidate.email, actual: writtenEmail },
+          'READBACK FAILED: Email mismatch'
+        );
+        // Continue to check other fields
+      }
+
+      if (!phoneMatch) {
+        lastReadbackError = `Phone mismatch: expected "${candidate.phone}", got "${writtenPhone}"`;
+        logger.error(
+          { 
+            candidateId, 
+            expected: candidate.phone, 
+            actual: writtenPhone,
+            normalizedExpected: normalizePhone(candidate.phone),
+            normalizedActual: normalizePhone(writtenPhone)
+          },
+          'READBACK FAILED: Phone mismatch'
+        );
+        // Continue to check other fields
+      }
+
+      if (!nameMatch || !emailMatch || !phoneMatch) {
+        // Data mismatch - this might be eventual consistency or actual corruption
+        if (attempt < MAX_READBACK_RETRIES - 1) {
+          logger.warn({ candidateId, attempt }, 'Data mismatch detected, will retry');
+          continue; // Retry
+        } else {
+          // Final attempt failed
+          logger.error({ candidateId }, 'READBACK FAILED after all retries: Data mismatch persists');
+          break;
+        }
+      }
+
+      // All verifications passed
+      logger.info({ candidateId, attempt }, 'Readback verification PASSED: Excel data matches database');
+      readbackSuccess = true;
+      break;
+
+    } catch (verifyError: any) {
+      lastReadbackError = verifyError.message || String(verifyError);
+      logger.warn({ candidateId, err: lastReadbackError, attempt }, 'Readback verification exception');
+      if (attempt === MAX_READBACK_RETRIES - 1) {
+        logger.error({ candidateId }, 'Readback verification failed after all retries due to exceptions');
+      }
+    }
+  }
+
+  if (!readbackSuccess) {
+    // Readback verification failed after all retries
+    await prisma.excelSyncRun.create({
+      data: {
+        candidateId: candidate.id,
+        status: 'failed',
+        result: 'verification_failed',
+        rows: 0,
+        message: `Readback verification failed: ${lastReadbackError || 'Unknown error'}`,
+      },
+    });
+    return false;
+  }
+
   // Ensure Excel display format dd-mm-yyyy hh:mm:ss AM/PM is applied to date columns
   if (process.env.NODE_ENV !== 'test') {
     await ensureDateColumnsFormatting(base, token);
@@ -470,11 +663,13 @@ export async function upsertCandidateRow(candidateId: string): Promise<boolean> 
   // Record sync run for auditing
   await prisma.excelSyncRun.create({
     data: {
+      id: randomUUID(),
       candidateId: candidate.id,
       status: 'success',
       result: 'success',
       rows: 1,
       message: existingRow ? 'updated' : 'inserted',
+      updatedAt: new Date(),
     },
   });
 

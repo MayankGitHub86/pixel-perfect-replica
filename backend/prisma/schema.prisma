@@ -7,175 +7,309 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model MailboxConnection {
-  id             String         @id @default(uuid())
-  userId         String         // Reference to user or tenant
-  emailAddress   String         @unique
-  accessToken    String         // Encrypted / securely managed
-  refreshToken   String         // Encrypted
-  tokenExpiresAt DateTime
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+model Application {
+  id                       String                     @id @default(uuid())
+  candidateId              String
+  status                   String                     @default("new")
+  submissionDate           DateTime                   @default(now())
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime
+  recruiter                String?
+  role                     String
+  sourceEmail              String                     @default("")
+  candidate                Candidate                  @relation("applications", fields: [candidateId], references: [id], onDelete: Cascade)
+  statusHistory            ApplicationStatusHistory[]
 
-  emails         EmailMessage[]
-
-  @@index([emailAddress])
+  @@index([candidateId])
+  @@index([role])
+  @@index([status])
 }
 
-model EmailMessage {
-  id            String         @id @default(uuid())
-  mailboxId     String?
-  mailbox       MailboxConnection? @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
-  messageId     String         @unique // Outlook message ID (idempotency key)
-  subject       String
-  fromEmail     String
-  receivedAt    DateTime       @default(now())
-  processedAt   DateTime?
-  status        String         @default("new") // new, processing, processed, needs_review, failed
-  error         String?
-  candidateId   String?
-  applicationId String?
-  history       Json?          // Processing history steps: { at, step, status }[]
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+model ApplicationStatusHistory {
+  id            String      @id @default(uuid())
+  applicationId String
+  fromStatus    String?
+  toStatus      String
+  changedBy     String      @default("system")
+  reason        String?
+  metadata      Json?
+  createdAt     DateTime    @default(now())
+  Application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
-  attachments   Attachment[]
-  processingJob ProcessingJob?
-
-  @@index([mailboxId])
-  @@index([fromEmail])
-  @@index([status])
-  @@index([receivedAt])
+  @@index([applicationId])
+  @@index([createdAt])
 }
 
 model Attachment {
-  id          String        @id @default(uuid())
-  emailId     String?
-  email       EmailMessage? @relation(fields: [emailId], references: [id], onDelete: Cascade)
-  filename    String
-  mimeType    String
-  sizeBytes   Int
-  storageKey  String        // File storage key or local path
-  status      String        @default("new") // new, processing, error, done
-  candidateId String?
-  candidate   Candidate?    @relation(fields: [candidateId], references: [id], onDelete: SetNull)
-  createdAt   DateTime      @default(now())
-  processedAt DateTime?
+  id           String        @id @default(uuid())
+  emailId      String?
+  filename     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  status       String        @default("new")
+  candidateId  String?
+  createdAt    DateTime      @default(now())
+  processedAt  DateTime?
+  candidate    Candidate?    @relation("attachments", fields: [candidateId], references: [id])
+  emailMessage EmailMessage? @relation("attachments", fields: [emailId], references: [id], onDelete: Cascade)
 
+  @@index([candidateId])
   @@index([emailId])
-  @@index([candidateId])
   @@index([status])
-}
-
-model Candidate {
-  id               String         @id @default(uuid())
-  name             String?
-  email            String?        @unique
-  phone            String?
-  location         String?
-  college          String?
-  degree           String?
-  graduationYear   Int?
-  skills           String[]       @default([])
-  experienceYears  Float?
-  appliedRole      String?
-  processingStatus String         @default("new") // new, processing, processed, needs_review, failed
-  interviewStatus  String         @default("not_scheduled") // not_scheduled, scheduled, completed, no_show
-  resumeRef        String?
-  resumeFileName   String?
-  resumeUrl        String?
-  sourceEmailId    String?
-  reviewFields     String[]       @default([])
-  receivedAt       DateTime       @default(now())
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-
-  applications     Application[]
-  attachments      Attachment[]
-  excelSyncRuns    ExcelSyncRun[]
-
-  @@index([email])
-  @@index([processingStatus])
-  @@index([interviewStatus])
-  @@index([receivedAt])
-  @@index([appliedRole])
-}
-
-model Application {
-  id             String     @id @default(uuid())
-  candidateId    String
-  candidate      Candidate  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  role           String
-  sourceEmail    String     @default("")
-  status         String     @default("new") // new, under_review, shortlisted, interview, rejected, hired
-  recruiter      String?
-  submissionDate DateTime   @default(now())
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
-
-  @@index([candidateId])
-  @@index([status])
-  @@index([role])
-}
-
-model ProcessingJob {
-  id          String        @id @default(uuid())
-  type        String        // email_ingest, attachment_parse, ocr, field_extraction, excel_sync
-  related     String        // e.g. email ID or candidate ID or filename
-  status      String        @default("queued") // queued, processing, succeeded, retrying, failed, cancelled
-  attempts    Int           @default(0)
-  startedAt   DateTime?
-  completedAt DateTime?
-  lastError   String?
-  nextRetryAt DateTime?
-  emailId     String?       @unique
-  email       EmailMessage? @relation(fields: [emailId], references: [id], onDelete: Cascade)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-
-  @@index([type])
-  @@index([status])
-  @@index([createdAt])
-}
-
-model ExcelSyncRun {
-  id          String     @id @default(uuid())
-  candidateId String?
-  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  status      String     @default("pending") // pending, success, failed
-  result      String     @default("success") // success, partial, failed
-  rows        Int        @default(1)
-  message     String     @default("")
-  attempts    Int        @default(0)
-  lastError   String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-
-  @@index([candidateId])
-  @@index([status])
-  @@index([createdAt])
 }
 
 model AuditLog {
   id        String   @id @default(uuid())
-  actor     String   @default("system")
   action    String
-  related   String   @default("")
-  result    String   @default("info") // success, failure, info
-  requestId String   @default("")
   entity    String   @default("")
   entityId  String?
   payload   Json?
   createdAt DateTime @default(now())
+  actor     String   @default("system")
+  related   String   @default("")
+  requestId String   @default("")
+  result    String   @default("info")
 
   @@index([action])
   @@index([actor])
-  @@index([result])
   @@index([createdAt])
+  @@index([result])
+}
+
+model Candidate {
+  id                   String               @id @default(uuid())
+  email                String?
+  phone                String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime
+  appliedRole          String?
+  college              String?
+  degree               String?
+  experienceYears      Float?
+  graduationYear       Int?
+  interviewStatus      String               @default("not_scheduled")
+  name                 String?
+  processingStatus     String               @default("new")
+  receivedAt           DateTime             @default(now())
+  resumeFileName       String?
+  resumeRef            String?
+  reviewFields         String[]             @default([])
+  skills               String[]             @default([])
+  sourceEmailId        String?
+  location             String?
+  resumeUrl            String?
+  experience           String?
+  sourceEmailMessageId String?
+  applications         Application[]        @relation("applications")
+  attachments          Attachment[]         @relation("attachments")
+  candidateContacts    CandidateContact[]   @relation("candidateContacts")
+  candidateDocuments   CandidateDocument[]  @relation("candidateDocuments")
+  candidateEducation   CandidateEducation[] @relation("candidateEducation")
+  excelSyncRuns        ExcelSyncRun[]       @relation("excelSyncRuns")
+
+  @@index([appliedRole])
+  @@index([email])
+  @@index([interviewStatus])
+  @@index([processingStatus])
+  @@index([receivedAt])
+}
+
+model CandidateContact {
+  id          String    @id @default(uuid())
+  candidateId String
+  type        String
+  value       String
+  isPrimary   Boolean   @default(false)
+  isVerified  Boolean   @default(false)
+  source      String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime
+  candidate   Candidate @relation("candidateContacts", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, type, value])
+  @@index([candidateId])
+  @@index([type, value])
+}
+
+model CandidateDocument {
+  id                 String    @id
+  candidateId        String
+  type               String
+  filename           String
+  storageKey         String
+  oneDriveUrl        String?
+  mimeType           String
+  sizeBytes          Int
+  pageCount          Int?
+  ocrApplied         Boolean   @default(false)
+  confidence         Float?
+  uploadedAt         DateTime  @default(now())
+  sourceEmailId      String?
+  sourceAttachmentId String?
+  version            Int       @default(1)
+  isLatest           Boolean   @default(true)
+  isPrimary          Boolean   @default(false)
+  driveId            String?
+  itemId             String?
+  graphWebUrl        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime
+  candidate          Candidate @relation("candidateDocuments", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@index([isLatest])
+  @@index([isPrimary])
+  @@index([type])
+  @@index([uploadedAt])
+  @@unique([candidateId, driveId, itemId])
+}
+
+model CandidateEducation {
+  id               String    @id
+  candidateId      String
+  degree           String
+  specialization   String?
+  institution      String?
+  startYear        Int?
+  completionYear   Int?
+  expectedYear     Int?
+  status           String    @default("unclear")
+  sourceDocumentId String?
+  sourceFileName   String?
+  pageNumber       Int?
+  sourceText       String?
+  confidence       Float     @default(0.0)
+  reviewStatus     String    @default("pending")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime
+  candidate        Candidate @relation("candidateEducation", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@index([degree])
+  @@index([completionYear])
+}
+
+model DuplicateReview {
+  id           String    @id
+  candidateId1 String
+  candidateId2 String
+  matchType    String
+  matchScore   Float
+  matchDetails Json?
+  status       String    @default("pending")
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  mergedIntoId String?
+  resolution   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime
+
+  @@index([candidateId1])
+  @@index([candidateId2])
+  @@index([createdAt])
+  @@index([status])
+}
+
+model EmailMessage {
+  id                String             @id @default(uuid())
+  mailboxId         String?
+  messageId         String             @unique
+  subject           String
+  fromEmail         String
+  receivedAt        DateTime           @default(now())
+  processedAt       DateTime?
+  status            String             @default("new")
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime
+  applicationId     String?
+  candidateId       String?
+  error             String?
+  history           Json?
+  attachments       Attachment[]       @relation("attachments")
+  mailboxConnection MailboxConnection? @relation("mailboxConnection", fields: [mailboxId], references: [id], onDelete: Cascade)
+  processingJob     ProcessingJob?     @relation("processingJob")
+
+  @@index([fromEmail])
+  @@index([mailboxId])
+  @@index([receivedAt])
+  @@index([status])
+}
+
+model ExcelCandidateSnapshot {
+  id             String   @id
+  driveItemId    String
+  worksheetName  String   @default("Candidates")
+  tableName      String   @default("CandidateTable")
+  candidateUuids String[]
+  rowsData       Json
+  snapshotAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([snapshotAt])
+}
+
+model ExcelDeletionRecord {
+  id              String    @id
+  candidateId     String
+  candidateNumber String?
+  candidateName   String?
+  source          String    @default("EXCEL")
+  status          String    @default("DETECTED_REMOVAL")
+  lastSeenAt      DateTime
+  detectedAt      DateTime  @default(now())
+  restoredAt      DateTime?
+  details         Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime
+
+  @@index([candidateId])
+  @@index([source])
+  @@index([status])
+}
+
+model ExcelSyncRun {
+  id          String     @id
+  candidateId String?
+  status      String     @default("pending")
+  attempts    Int        @default(0)
+  lastError   String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime
+  message     String     @default("")
+  result      String     @default("success")
+  rows        Int        @default(1)
+  candidate   Candidate? @relation("excelSyncRuns", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@index([createdAt])
+  @@index([status])
+}
+
+model ExcelWorkbook {
+  id          String   @id
+  driveItemId String   @unique
+  webUrl      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime
+}
+
+model MailboxConnection {
+  id             String         @id
+  userId         String
+  emailAddress   String         @unique
+  accessToken    String
+  refreshToken   String
+  tokenExpiresAt DateTime
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime
+  emailMessages  EmailMessage[] @relation("mailboxConnection")
+
+  @@index([emailAddress])
 }
 
 model OAuthState {
-  id           String   @id @default(uuid())
+  id           String   @id
   state        String   @unique
   codeVerifier String
   expiresAt    DateTime
@@ -184,10 +318,22 @@ model OAuthState {
   @@index([expiresAt])
 }
 
-model ExcelWorkbook {
-  id          String   @id @default(uuid())
-  driveItemId String   @unique               // Graph driveItem ID
-  webUrl      String   // OneDrive web URL to open the workbook
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model ProcessingJob {
+  id           String        @id
+  emailId      String?       @unique
+  attempts     Int           @default(0)
+  lastError    String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime
+  completedAt  DateTime?
+  nextRetryAt  DateTime?
+  related      String
+  startedAt    DateTime?
+  status       String        @default("queued")
+  type         String
+  emailMessage EmailMessage? @relation("processingJob", fields: [emailId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([type])
 }

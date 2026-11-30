@@ -18,6 +18,9 @@ vi.mock('../lib/db', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    candidateDocument: {
+      findFirst: vi.fn(),
+    },
     emailMessage: {
       findFirst: vi.fn(),
     },
@@ -360,6 +363,23 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             json: async () => ({ index: 0, values: [capturedRowValues] }),
           };
         });
+        // 6. Readback verification (new row with matching data)
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            value: [{
+              index: 0,
+              values: [capturedRowValues]
+            }]
+          }),
+        });
+        // 7. ExcelSyncRun audit record
+        (prisma.excelSyncRun.create as any).mockResolvedValue({
+          id: 'sync-1',
+          candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
+          status: 'success',
+          result: 'success',
+        });
 
         const { config } = await import('../config');
         const originalUrl = config.BACKEND_PUBLIC_URL;
@@ -372,9 +392,9 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
           expect(capturedRowValues).toHaveLength(22);
           // Column 17: resumeFileName
           expect(capturedRowValues[17]).toBe('Chirayu_Sharma_Resume.docx');
-          // Column 18: resumeLink with =IF([@id]... HYPERLINK formula pointing to configured public URL
+          // Column 18: resumeLink with OneDrive URL (prioritized over backend URL)
           expect(capturedRowValues[18]).toBe(
-            '=IF([@id]="", "", HYPERLINK("https://deploy.customdomain.org/api/candidates/" & [@id] & "/resume", "Download CV"))'
+            '=HYPERLINK("https://onedrive.live.com/view/resume-link", "View Resume")'
           );
           // Column 19: sourceEmailSubject
           expect(capturedRowValues[19]).toBe('Resume Submission');
@@ -467,6 +487,23 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             json: async () => ({ index: 0, values: [capturedRowValues] }),
           };
         });
+        // 6. Readback verification
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            value: [{
+              index: 0,
+              values: [capturedRowValues]
+            }]
+          }),
+        });
+        // 7. ExcelSyncRun audit record
+        (prisma.excelSyncRun.create as any).mockResolvedValue({
+          id: 'sync-1',
+          candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
+          status: 'success',
+          result: 'success',
+        });
 
         const { config } = await import('../config');
         const originalUrl = config.BACKEND_PUBLIC_URL;
@@ -556,6 +593,22 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             json: async () => ({ index: 0, values: [capturedRowValues] }),
           };
         });
+        // Readback verification
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            value: [{
+              index: 0,
+              values: [capturedRowValues]
+            }]
+          }),
+        });
+        (prisma.excelSyncRun.create as any).mockResolvedValue({
+          id: 'sync-1',
+          candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
+          status: 'success',
+          result: 'success',
+        });
 
         await upsertCandidateRow('106945ea-6ae3-4c64-b5bb-9c1148d72985');
 
@@ -631,6 +684,22 @@ Part-Time Mathematics Tutor at The Knowledge Academy (2022 – 2024)
             patchCalled = true;
           }
           return { ok: true, json: async () => ({}) };
+        });
+        // Readback verification after update
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            value: [{
+              index: 0,
+              values: [['106945ea-6ae3-4c64-b5bb-9c1148d72985', 'CHIRAYU SHARMA', 'chirayusharma202004@gmail.com', '']]
+            }]
+          }),
+        });
+        (prisma.excelSyncRun.create as any).mockResolvedValue({
+          id: 'sync-1',
+          candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
+          status: 'success',
+          result: 'success',
         });
 
         const synced = await upsertCandidateRow('106945ea-6ae3-4c64-b5bb-9c1148d72985');

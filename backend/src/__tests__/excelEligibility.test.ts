@@ -14,6 +14,9 @@ vi.mock('../lib/db', () => ({
       findUnique: vi.fn(),
       findMany: vi.fn(),
     },
+    candidateDocument: {
+      findFirst: vi.fn(),
+    },
     emailMessage: {
       findFirst: vi.fn(),
     },
@@ -47,14 +50,16 @@ describe('checkCandidateExcelEligibility', () => {
       id: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
       name: 'CHIRAYU SHARMA',
       email: 'chirayusharma202004@gmail.com',
-      sourceEmailId: 'ca1341f7-7987-4cea-a3db-3ce2347425b8',
+      sourceEmailId: 'singhamagain123@gmail.com',  // Now stores sender email, not UUID
     });
 
+    // Lookup by candidateId, not by sourceEmailId UUID
     (prisma.emailMessage.findFirst as any).mockResolvedValue({
       id: 'ca1341f7-7987-4cea-a3db-3ce2347425b8',
       messageId: 'AQMkADAwATM0MDAAMS03YmNlLWEyNTktMDACLTAwCgBGAAADayCNNu6OLEqxm8U-3ZindwcAr14ZxUAXkUuUTG80VuIFHQAAAgEMAAAAr14ZxUAXkUuUTG80VuIFHQACDRuvEQAAAA==',
       fromEmail: 'singhamagain123@gmail.com',
       subject: 'Resume Submission',
+      candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
     });
 
     const result = await checkCandidateExcelEligibility('106945ea-6ae3-4c64-b5bb-9c1148d72985');
@@ -114,19 +119,19 @@ describe('checkCandidateExcelEligibility', () => {
     expect(result.reason).toContain('lacks sourceEmailId provenance link');
   });
 
-  it('rejects candidate whose sourceEmailId does not resolve to an EmailMessage in PostgreSQL', async () => {
+  it('rejects candidate whose candidateId has no linked EmailMessage in PostgreSQL', async () => {
     (prisma.candidate.findUnique as any).mockResolvedValue({
-      id: 'dangling-source-id',
+      id: 'dangling-candidate-id',
       name: 'Orphaned Candidate',
       email: 'orphan@example.com',
-      sourceEmailId: 'non-existent-email-uuid',
+      sourceEmailId: 'sender@example.com',  // Even if sourceEmailId exists, must have EmailMessage link
     });
 
     (prisma.emailMessage.findFirst as any).mockResolvedValue(null);
 
-    const result = await checkCandidateExcelEligibility('dangling-source-id');
+    const result = await checkCandidateExcelEligibility('dangling-candidate-id');
     expect(result.eligible).toBe(false);
-    expect(result.reason).toContain('does not resolve to an EmailMessage record');
+    expect(result.reason).toContain('No EmailMessage found linked to candidateId');
   });
 
   it('rejects candidate if linked EmailMessage is synthetic test data', async () => {
@@ -244,23 +249,41 @@ describe('upsertCandidateRow guard enforcement', () => {
         json: async () => ({ value: [] }),
       });
       // e) Rows add
+      let addedRowValues: any[] = [];
+      mockFetch.mockImplementationOnce(async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        addedRowValues = body.values[0];
+        return {
+          ok: true,
+          json: async () => ({ index: 0, values: [addedRowValues] }),
+        };
+      });
+      // f) Readback verification
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ index: 0, values: [] }),
+        json: async () => ({
+          value: [{
+            index: 0,
+            values: [addedRowValues]
+          }]
+        }),
       });
 
       const synced = await upsertCandidateRow('106945ea-6ae3-4c64-b5bb-9c1148d72985');
       expect(synced).toBe(true);
       expect(mockFetch).toHaveBeenCalled();
-      expect(prisma.excelSyncRun.create).toHaveBeenCalledWith({
-        data: {
-          candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
-          status: 'success',
-          result: 'success',
-          rows: 1,
-          message: 'inserted',
-        },
-      });
+      // Verify excelSyncRun.create was called with required fields (id and updatedAt are generated)
+      expect(prisma.excelSyncRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            candidateId: '106945ea-6ae3-4c64-b5bb-9c1148d72985',
+            status: 'success',
+            result: 'success',
+            rows: 1,
+            message: 'inserted',
+          }),
+        })
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
