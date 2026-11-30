@@ -9,8 +9,10 @@ import type {
   Candidate,
   CandidateDetail,
   CandidatePatch,
+  DeletedCandidateRecord,
   EmailRecord,
   ExcelSyncStatus,
+  ExcelInspectionResult,
   HealthStatus,
   ListQuery,
   MicrosoftStatus,
@@ -80,6 +82,7 @@ export function createServices(mode: DataMode) {
         ...c,
         sourceEmail: email ? { from: email.from, subject: email.subject, receivedAt: email.receivedAt, messageId: email.id } : null,
         applications: db().applications.filter((a) => a.candidateId === id),
+        documents: [], // Sample mode has no actual documents
         processingHistory: (email?.history ?? []).map((h) => ({ ...h })),
         audit: db().audit.filter((a) => a.related === id),
       };
@@ -93,6 +96,11 @@ export function createServices(mode: DataMode) {
       Object.assign(c, patch, { updatedAt: new Date().toISOString() });
       c.reviewFields = c.reviewFields.filter((f) => (patch as Record<string, unknown>)[f] == null);
       return { ...c };
+    },
+
+    deleteCandidate: async (id: string): Promise<{ success: boolean; message: string }> => {
+      if (live) return apiRequest(`/api/candidates/${encodeURIComponent(id)}`, { method: "DELETE" });
+      throw sampleOnly("Delete candidate");
     },
 
     listApplications: async (q: ListQuery): Promise<Paginated<Application>> =>
@@ -120,6 +128,10 @@ export function createServices(mode: DataMode) {
     excelStatus: async (): Promise<ExcelSyncStatus> => (live ? apiRequest("/api/excel-sync/status") : (await delay(), { ...db().excel })),
     excelTest: (): Promise<{ ok: boolean; message: string }> =>
       live ? apiRequest("/api/excel-sync/test", { method: "POST" }) : Promise.reject(sampleOnly("Testing the workbook connection")),
+    listDeletedCandidates: async (q: ListQuery): Promise<Paginated<DeletedCandidateRecord>> =>
+      live ? apiRequest("/api/excel-sync/deleted-candidates", { query: q }) : (await delay(), { items: [], total: 0, page: q.page || 1, pageSize: q.pageSize || 10 }),
+    excelInspect: (): Promise<ExcelInspectionResult> =>
+      live ? apiRequest("/api/excel-sync/inspect", { method: "POST" }) : Promise.reject(sampleOnly("Workbook inspection")),
     excelRun: (): Promise<{ queued: number }> =>
       live ? apiRequest("/api/excel-sync/run", { method: "POST" }) : Promise.reject(sampleOnly("Syncing to Excel")),
 
