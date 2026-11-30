@@ -89,6 +89,9 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
         orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
+        include: {
+          candidateDocuments: { orderBy: { uploadedAt: 'desc' } },
+        },
       }),
     ]);
 
@@ -114,6 +117,17 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
       resumeUrl: c.resumeUrl, // Include the resume download URL
       sourceEmailId: c.sourceEmailId,
       reviewFields: c.reviewFields,
+      documents: c.candidateDocuments.map((d) => ({
+        id: d.id,
+        candidateId: d.candidateId,
+        type: d.type,
+        filename: d.filename,
+        mimeType: d.mimeType,
+        sizeBytes: d.sizeBytes,
+        uploadedAt: d.uploadedAt.toISOString(),
+        oneDriveUrl: d.oneDriveUrl,
+        storageKey: d.storageKey,
+      })),
       isSample: false,
     }));
 

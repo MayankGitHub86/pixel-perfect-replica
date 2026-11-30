@@ -61,6 +61,8 @@ export interface Candidate {
   resumeUrl: string | null;
   sourceEmailId: string | null;
   reviewFields: string[];
+  /** Documents belonging to this candidate (CV, attachments, etc.) */
+  documents: CandidateDocument[];
   isSample?: boolean;
 }
 
@@ -79,7 +81,6 @@ export interface CandidateDocument {
 export interface CandidateDetail extends Candidate {
   sourceEmail: { from: string; subject: string; receivedAt: ISODate; messageId: string; bodyText?: string | null; } | null;
   applications: Application[];
-  documents: CandidateDocument[];
   processingHistory: { at: ISODate; step: string; status: JobStatus; message?: string }[];
   audit: AuditLog[];
 }

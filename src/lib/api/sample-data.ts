@@ -59,6 +59,8 @@ export function buildSampleData() {
     const role = pick(ROLES);
     const skills = Array.from(new Set([pick(SKILLS), pick(SKILLS), pick(SKILLS), pick(SKILLS)]));
     const failed = status === "failed";
+    const docId = `DOC-${i.toString(36)}${(i * 7919).toString(36)}`;
+    const docFilename = `${first}_${last}_CV.${rand() > 0.3 ? "pdf" : "docx"}`;
     candidates.push({
       id,
       name: failed ? null : `${first} ${last}`,
@@ -75,10 +77,23 @@ export function buildSampleData() {
       interviewStatus: pick(interviewStatuses),
       updatedAt: iso(received + Math.floor(rand() * 2 * DAY)),
       resumeRef: `res_${i.toString(36)}${(i * 7919).toString(36)}`,
-      resumeFileName: `${first}_${last}_CV.${rand() > 0.3 ? "pdf" : "docx"}`,
+      resumeFileName: docFilename,
       resumeUrl: null,
       sourceEmailId: emailId,
       reviewFields: review,
+      documents: failed ? [] : [
+        {
+          id: docId,
+          candidateId: id,
+          type: docFilename.endsWith('.pdf') ? 'pdf' : 'docx',
+          filename: docFilename,
+          mimeType: docFilename.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          sizeBytes: 120_000 + Math.floor(rand() * 900_000),
+          uploadedAt: iso(received + 30_000),
+          oneDriveUrl: null,
+          storageKey: `sample/${id}/${docId}`,
+        }
+      ],
       isSample: true,
     });
     applications.push({

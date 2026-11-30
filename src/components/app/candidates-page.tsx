@@ -96,15 +96,15 @@ export function CandidatesPage({ initialSearch }: { initialSearch: string }) {
                     <TableCell className="whitespace-nowrap text-xs">{fmtDate(c.updatedAt)}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
-                        {c.resumeUrl && (
+                        {c.documents && c.documents.length > 0 && c.documents[0] && (
                           <Button 
                             variant="ghost" 
                             size="icon" 
                             className="size-7" 
                             asChild 
-                            aria-label={`Download resume for ${c.name || c.id}`}
+                            aria-label={`Download CV for ${c.name || c.id}`}
                           >
-                            <a href={`${API_BASE_URL}${c.resumeUrl}`} download={c.resumeFileName ?? "resume.pdf"}>
+                            <a href={`${API_BASE_URL}/api/candidates/${c.id}/documents/${c.documents[0]!.id}/download`} download={c.documents[0]!.filename}>
                               <Download />
                             </a>
                           </Button>
