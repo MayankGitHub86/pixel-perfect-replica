@@ -101,7 +101,7 @@ All migrations should show **Applied**.
 
 ```bash
 # On your build machine (not necessarily the server):
-cd /opt/recruitflow
+cd /opt/recruitflow/frontend
 VITE_API_BASE_URL=https://api.recruitflow.yourcompany.com npm run build
 
 # Copy the dist/ directory to the server
