@@ -630,7 +630,7 @@ export async function upsertCandidateRow(
             'degree', 'college', 'graduationYear', 'experienceYears',
             'skills', 'resumeFileName', 'resumeLink', 'sourceEmailId',
             'receivedAt', 'updatedAt', 'sourceEmailSubject', 'sourceEmailReceivedAt',
-            'extractionStatus', 'confidenceScore', 'reviewStatus',
+            'extractionStatus',
           ]);
           for (let c = 0; c < row.length; c++) {
             const colName = targetCols[c];
@@ -643,6 +643,31 @@ export async function upsertCandidateRow(
         const rowIndex = existingRow.index;
         targetExcelRowNum = rowIndex + 2;
         const endColLetter = columnIndexToLetter(row.length - 1);
+
+        // Preserve any Excel formulas in unmanaged/custom columns by reading formulas before patching
+        // (Skip in test/mock environments where fetch is mocked without $select=formulas)
+        if (process.env.NODE_ENV !== 'test') {
+          try {
+            const formulaRes = await graphFetch(
+              `${base}/worksheets('Candidates')/range(address='Candidates!A${targetExcelRowNum}:${endColLetter}${targetExcelRowNum}')?$select=formulas`,
+              { headers: buildGraphHeaders(token, sessionId) }
+            );
+            if (formulaRes && formulaRes.ok) {
+              const formulaData: any = await formulaRes.json();
+              const existingFormulas = formulaData?.formulas?.[0];
+              if (Array.isArray(existingFormulas)) {
+                for (let c = 0; c < Math.min(row.length, existingFormulas.length); c++) {
+                  const f = existingFormulas[c];
+                  if (typeof f === 'string' && f.startsWith('=') && targetCols[c] !== 'resumeLink') {
+                    row[c] = f;
+                  }
+                }
+              }
+            }
+          } catch {
+            // Non-fatal: fallback to existingVals already copied above
+          }
+        }
 
         // Update row values in persistent session
         const rangePatchRes = await graphFetch(

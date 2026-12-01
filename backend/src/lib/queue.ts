@@ -6,6 +6,7 @@ import { redis } from './redis';
 import { prisma } from './db';
 import { logger } from '../logger';
 import { parseResumeBuffer } from './resumeParser';
+import { verifyCvContent } from './cvVerifier';
 import { extractCandidateInfo } from './candidateExtractor';
 import { ingestCandidate } from './candidateService';
 import { readAttachmentFile } from './attachmentService';
@@ -55,31 +56,50 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
     let resumeUrl: string | undefined;
     let parsedResult: any = null; // Store parsed document for later use
 
-    const validAttachment = email.attachments.find(
+    const validAttachments = email.attachments.filter(
       (a) => (a.status === 'new' || a.status === 'done') && a.storageKey && a.storageKey !== 'rejected' && a.storageKey !== 'pending_download'
     );
-    if (validAttachment) {
-      try {
-        const fileBuffer = await readAttachmentFile(validAttachment.storageKey);
-        const parsed = await parseResumeBuffer(fileBuffer, validAttachment.filename);
-        resumeText = parsed.text;
-        parsedResult = parsed; // Store for extractCandidateInfo later
-        usedAttachmentId = validAttachment.id;
-        usedAttachmentFilename = validAttachment.filename;
-        usedStorageKey = validAttachment.storageKey;
+    let validAttachment = validAttachments[0];
+    let lastRejectedVerification: ReturnType<typeof verifyCvContent> | null = null;
 
-        // Log parsing results for multi-page PDFs and OCR application
+    for (const att of validAttachments) {
+      try {
+        const fileBuffer = await readAttachmentFile(att.storageKey);
+        const parsed = await parseResumeBuffer(fileBuffer, att.filename);
+        const attText = parsed.text || '';
+
         if (parsed.pages && parsed.pages.length > 0) {
           logger.info({
-            attachmentId: validAttachment.id,
+            attachmentId: att.id,
             totalPages: parsed.totalPages,
             ocrApplied: parsed.ocrApplied,
             pageTypes: parsed.pages.map(p => p.pageType),
           }, 'Multi-page document parsed successfully');
         }
+
+        const check = verifyCvContent(attText, parsed?.pages, parsed?.error);
+        if (!check.isCv && check.signals.negativeMatches.length > 0 && validAttachments.length > 1) {
+          // Skip non-CV attachment (e.g. invoice) and continue checking remaining attachments
+          lastRejectedVerification = check;
+          logger.info({ emailId, attachmentId: att.id, filename: att.filename, reason: check.reason }, 'Skipping non-CV attachment in multi-attachment email');
+          continue;
+        }
+
+        validAttachment = att;
+        resumeText = attText;
+        parsedResult = parsed;
+        usedAttachmentId = att.id;
+        usedAttachmentFilename = att.filename;
+        usedStorageKey = att.storageKey;
+        break;
       } catch (attErr: any) {
-        logger.warn({ attachmentId: validAttachment.id, error: attErr.message }, 'Failed to read attachment buffer');
+        logger.warn({ attachmentId: att.id, error: attErr.message }, 'Failed to read attachment buffer');
       }
+    }
+
+    if (!usedAttachmentId && lastRejectedVerification) {
+      // All attachments were non-CVs; preserve the rejection reason
+      resumeText = resumeText || ' ';
     }
 
     // VALIDATION: Check if this is a genuine resume with valid attachment and extracted content
@@ -116,7 +136,7 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
     if (!validAttachment || !resumeText || resumeText.trim().length < 50) {
       const reason = !validAttachment 
         ? 'No valid resume attachment found'
-        : 'Resume text extraction failed or empty';
+        : (parsedResult?.error || 'Resume text extraction failed or empty');
       const history = Array.isArray(email.history) ? [...(email.history as any[])] : [];
       history.push({ at: new Date().toISOString(), step: 'validation', status: 'rejected', message: reason });
       await prisma.emailMessage.update({
@@ -127,6 +147,29 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
         await prisma.processingJob.update({ where: { id: email.processingJob.id }, data: { status: 'succeeded', completedAt: new Date() } });
       }
       logger.info({ emailId, reason }, 'Email rejected - no valid resume');
+      return;
+    }
+
+    // CV VERIFICATION: Reject explicit non-CVs (invoices, menus, certificates, offer letters) immediately
+    const verification = verifyCvContent(resumeText, parsedResult?.pages, parsedResult?.error);
+    if (!verification.isCv && verification.signals.negativeMatches.length > 0) {
+      const targetStatus = verification.status === 'manual_review_required' ? 'needs_review' : 'rejected';
+      const history = Array.isArray(email.history) ? [...(email.history as any[])] : [];
+      history.push({
+        at: new Date().toISOString(),
+        step: 'cv_verification',
+        status: verification.status,
+        confidence: verification.confidence,
+        message: verification.reason,
+      });
+      await prisma.emailMessage.update({
+        where: { id: emailId },
+        data: { status: targetStatus, error: verification.reason, history },
+      });
+      if (email.processingJob) {
+        await prisma.processingJob.update({ where: { id: email.processingJob.id }, data: { status: 'succeeded', completedAt: new Date() } });
+      }
+      logger.info({ emailId, status: verification.status, confidence: verification.confidence, reason: verification.reason }, 'Attachment blocked by strict CV-only verification gate');
       return;
     }
 
@@ -145,6 +188,21 @@ export async function processEmailJob(jobData: EmailProcessingJobData): Promise<
         await prisma.processingJob.update({ where: { id: email.processingJob.id }, data: { status: 'succeeded', completedAt: new Date() } });
       }
       logger.info({ emailId, extracted: { name: extracted.name, email: extracted.email, phone: extracted.phone }, reason }, 'Email needs manual review - insufficient identity data');
+      return;
+    }
+
+    // Strict CV-only gate: if document lacked CV structure even when identity was present, send to needs_review without creating a candidate
+    if (!verification.isCv) {
+      const history = Array.isArray(email.history) ? [...(email.history as any[])] : [];
+      history.push({ at: new Date().toISOString(), step: 'cv_verification', status: verification.status, confidence: verification.confidence, message: verification.reason });
+      await prisma.emailMessage.update({
+        where: { id: emailId },
+        data: { status: 'needs_review', error: verification.reason, history },
+      });
+      if (email.processingJob) {
+        await prisma.processingJob.update({ where: { id: email.processingJob.id }, data: { status: 'succeeded', completedAt: new Date() } });
+      }
+      logger.info({ emailId, status: verification.status, reason: verification.reason }, 'Ambiguous document routed to manual review without candidate creation');
       return;
     }
 

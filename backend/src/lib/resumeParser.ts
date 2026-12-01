@@ -199,8 +199,16 @@ export async function parseResumeBuffer(
   // Route to appropriate parser
   if (fileType.detectedType === 'pdf') {
     return parsePdfBuffer(buffer);
-  } else if (fileType.detectedType === 'docx' || fileType.detectedType === 'doc') {
+  } else if (fileType.detectedType === 'docx') {
     return parseDocxBuffer(buffer);
+  } else if (fileType.detectedType === 'doc') {
+    return {
+      text: '',
+      format: 'doc',
+      isScanned: false,
+      wordCount: 0,
+      error: 'Legacy binary .doc format is unsupported; please convert to .docx or .pdf',
+    };
   } else if (fileType.isImage) {
     return parseImageBuffer(buffer);
   }

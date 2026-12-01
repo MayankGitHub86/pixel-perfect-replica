@@ -24,9 +24,24 @@ const envSchema = z.object({
   MICROSOFT_TENANT_ID: z.string(),
   MICROSOFT_REDIRECT_URI: z.string().url().optional().default('http://localhost:3000/api/integrations/microsoft/callback'),
 
+  // Optional shared mailbox identity (email or user ID).
+  // When set, Graph mail requests target /users/{MICROSOFT_MAILBOX_USER}/...
+  // When unset, Graph mail requests target /me/...
+  MICROSOFT_MAILBOX_USER: z.string().optional(),
+
+  // AES-256 key for encrypting OAuth tokens at rest (base64-encoded 32 bytes).
+  // Generate with: openssl rand -base64 32
+  TOKEN_ENCRYPTION_KEY: z.string().min(1),
+
   // Excel Integration (Phase 5 placeholders)
   EXCEL_WORKBOOK_ID: z.string().optional().default('placeholder_workbook_id'),
   EXCEL_TABLE_NAME: z.string().default('CandidateMaster'),
+
+  // Integration API Key (production only)
+  // A random secret that protects /api/integrations/* routes in production.
+  // Generate with: openssl rand -hex 32
+  // Not required in development or test.
+  INTEGRATION_API_KEY: z.string().optional(),
 });
 
 export const config = envSchema.parse(process.env);

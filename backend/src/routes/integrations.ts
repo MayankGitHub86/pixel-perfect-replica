@@ -10,7 +10,9 @@ import { logger } from '../logger';
 
 export const integrationRouter = Router();
 
-integrationRouter.use(integrationAuthMiddleware);
+// Note: integrationAuthMiddleware (INTEGRATION_API_KEY) is applied only to
+// server-to-server endpoints (POST /microsoft/sync), not browser-facing OAuth
+// initiation/status routes or Microsoft's OAuth callback.
 
 function timingSafeEqualStr(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -56,8 +58,8 @@ integrationRouter.get('/microsoft/status', async (req: Request, res: Response, n
   }
 });
 
-// POST /api/integrations/microsoft/sync
-integrationRouter.post('/microsoft/sync', async (req: Request, res: Response, next: NextFunction) => {
+// POST /api/integrations/microsoft/sync (server-to-server, protected by INTEGRATION_API_KEY in production)
+integrationRouter.post('/microsoft/sync', integrationAuthMiddleware, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const rawBatch = req.body?.batchSize;
     const batchSize = typeof rawBatch === 'number' && !isNaN(rawBatch)
@@ -99,7 +101,7 @@ integrationRouter.get('/microsoft/connect', async (req: Request, res: Response, 
       response_type: 'code',
       redirect_uri: config.MICROSOFT_REDIRECT_URI,
       response_mode: 'query',
-      scope: 'openid profile offline_access User.Read Mail.Read Files.ReadWrite',
+      scope: 'openid profile offline_access User.Read Mail.Read Mail.Read.Shared Files.ReadWrite',
       state,
       code_challenge: challenge,
       code_challenge_method: 'S256',

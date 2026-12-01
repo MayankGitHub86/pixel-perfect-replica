@@ -4,6 +4,7 @@
 import { prisma } from './db';
 import { decrypt } from './crypto';
 import { refreshAccessToken } from './tokenRefresh';
+import { getMailboxGraphBaseUrl } from './outlookSync';
 import { logger } from '../logger';
 
 /**
@@ -81,7 +82,7 @@ export async function getCleanEmailBody(emailRecordIdOrMessageId: string): Promi
     }
 
     const res = await fetch(
-      `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(email.messageId)}?$select=id,subject,bodyPreview,body`,
+      `${getMailboxGraphBaseUrl()}/messages/${encodeURIComponent(email.messageId)}?$select=id,subject,bodyPreview,body`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
 

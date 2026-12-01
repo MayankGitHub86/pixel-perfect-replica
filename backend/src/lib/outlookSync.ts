@@ -2,10 +2,23 @@
 // Microsoft Graph Outlook email synchronization service with duplicate prevention and attachment detection.
 
 import { prisma } from './db';
+import { config } from '../config';
 import { decrypt } from './crypto';
 import { refreshAccessToken } from './tokenRefresh';
 import { validateAttachment } from './attachmentService';
 import { logger } from '../logger';
+
+/**
+ * Returns the Microsoft Graph base URL for mailbox operations.
+ * Uses /users/{MICROSOFT_MAILBOX_USER} when configured (shared mailbox mode),
+ * or /me when unset (dedicated licensed recruitment mailbox mode).
+ */
+export function getMailboxGraphBaseUrl(mailboxUser = config.MICROSOFT_MAILBOX_USER): string {
+  const trimmed = mailboxUser?.trim();
+  return trimmed
+    ? `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(trimmed)}`
+    : 'https://graph.microsoft.com/v1.0/me';
+}
 
 export interface SyncOptions {
   batchSize?: number;
@@ -89,7 +102,8 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
   };
 
   // 3. Query Microsoft Graph inbox messages
-  const graphUrl = `https://graph.microsoft.com/v1.0/me/mailFolders/${encodeURIComponent(folderId)}/messages?$top=${batchSize}&$select=id,subject,from,receivedDateTime,hasAttachments,bodyPreview&$orderby=receivedDateTime desc`;
+  const mailboxBaseUrl = getMailboxGraphBaseUrl();
+  const graphUrl = `${mailboxBaseUrl}/mailFolders/${encodeURIComponent(folderId)}/messages?$top=${batchSize}&$select=id,subject,from,receivedDateTime,hasAttachments,bodyPreview&$orderby=receivedDateTime desc`;
   
   const res = await fetch(graphUrl, { headers });
   if (!res.ok) {
@@ -160,7 +174,7 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
       // 5. Detect and record attachments if message indicates attachments
       if (msg.hasAttachments) {
         try {
-          const attachUrl = `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(msg.id)}/attachments?$select=id,name,contentType,size,isInline`;
+          const attachUrl = `${mailboxBaseUrl}/messages/${encodeURIComponent(msg.id)}/attachments?$select=id,name,contentType,size,isInline`;
           const attachRes = await fetch(attachUrl, { headers });
 
           if (attachRes.ok) {
@@ -175,7 +189,7 @@ export async function syncOutlookInbox(options: SyncOptions = {}): Promise<SyncR
               let storageKey = validation.valid ? 'pending_download' : 'rejected';
               if (validation.valid) {
                 try {
-                  const singleAttachUrl = `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(msg.id)}/attachments/${encodeURIComponent(att.id)}`;
+                  const singleAttachUrl = `${mailboxBaseUrl}/messages/${encodeURIComponent(msg.id)}/attachments/${encodeURIComponent(att.id)}`;
                   const singleRes = await fetch(singleAttachUrl, { headers });
                   if (singleRes.ok) {
                     const singleData = (await singleRes.json()) as any;

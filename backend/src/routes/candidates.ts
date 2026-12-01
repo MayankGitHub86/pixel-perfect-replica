@@ -75,6 +75,9 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
       where.receivedAt = { gte: minDate };
     }
 
+    // Exclude soft-deleted candidates from the active list
+    where.deletedAt = null;
+
     const orderBy: Prisma.CandidateOrderByWithRelationInput = {};
     if (sortBy && ['name', 'receivedAt', 'updatedAt', 'appliedRole', 'experienceYears'].includes(sortBy)) {
       orderBy[sortBy as keyof Prisma.CandidateOrderByWithRelationInput] = sortDir;
@@ -146,6 +149,23 @@ candidateRouter.get('/', async (req: Request, res: Response, next: NextFunction)
 });
 
 // GET /api/candidates/:id
+// GET /api/candidates/deleted - List soft-deleted candidates (Recycle Bin)
+candidateRouter.get('/deleted', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const deleted = await prisma.candidate.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'desc' },
+      include: {
+        candidateDocuments: { orderBy: { uploadedAt: 'desc' } },
+        applications: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+    res.json({ items: deleted, total: deleted.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
 candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
@@ -358,16 +378,15 @@ candidateRouter.patch('/:id', async (req: Request, res: Response, next: NextFunc
   }
 });
 
-// DELETE /api/candidates/:id - Delete a candidate and associated records
+// DELETE /api/candidates/:id - Soft-delete a candidate (preserves UUID, documents, applications, OneDrive, Excel)
 candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
+    const deletedBy = (req as any).user?.email || (req.body && req.body.deletedBy) || 'recruiter';
+    const deletionReason = (req.body && req.body.reason) || 'Deleted by recruiter';
 
     const candidate = await prisma.candidate.findUnique({
       where: { id },
-      include: {
-        applications: true,
-      },
     });
 
     if (!candidate) {
@@ -381,49 +400,40 @@ candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFun
       return;
     }
 
-    // Perform deletion in transaction
+    if (candidate.deletedAt) {
+      res.json({
+        success: true,
+        alreadyDeleted: true,
+        message: `Candidate ${candidate.name || id} is already in Deleted Candidates.`,
+      });
+      return;
+    }
+
+    const now = new Date();
     await prisma.$transaction(async (tx) => {
-      // 1. Delete applications
-      await tx.application.deleteMany({
-        where: { candidateId: id },
-      });
-
-      // 2. Unlink email messages
-      await tx.emailMessage.updateMany({
-        where: { candidateId: id },
-        data: { candidateId: null },
-      });
-
-      // 3. Update Excel snapshots to remove this UUID
-      const snapshots = await tx.excelCandidateSnapshot.findMany();
-      for (const snapshot of snapshots) {
-        const uuids = snapshot.candidateUuids as string[];
-        if (uuids.includes(id)) {
-          const newUuids = uuids.filter((uuid) => uuid !== id);
-          await tx.excelCandidateSnapshot.update({
-            where: { id: snapshot.id },
-            data: { candidateUuids: newUuids },
-          });
-        }
-      }
-
-      // 4. Delete the candidate
-      await tx.candidate.delete({
+      await tx.candidate.update({
         where: { id },
+        data: {
+          deletedAt: now,
+          deletedBy: String(deletedBy),
+          deletionReason: String(deletionReason),
+          updatedAt: now,
+        },
       });
 
-      // 5. Record audit log
       await tx.auditLog.create({
         data: {
-          actor: 'recruiter',
-          action: 'Candidate deleted',
+          actor: String(deletedBy),
+          action: 'Candidate soft-deleted',
           related: id,
           result: 'success',
           requestId: String(req.id || ''),
           entity: 'Candidate',
           entityId: id,
           payload: {
-            deletedCandidate: {
+            deletedAt: now.toISOString(),
+            reason: deletionReason,
+            candidate: {
               id: candidate.id,
               name: candidate.name,
               email: candidate.email,
@@ -435,7 +445,84 @@ candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFun
 
     res.json({
       success: true,
-      message: `Candidate ${candidate.name || id} deleted successfully`,
+      deletedAt: now.toISOString(),
+      message: `Candidate ${candidate.name || id} moved to Deleted Candidates`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/candidates/:id/restore - Restore a soft-deleted candidate with original UUID
+candidateRouter.post('/:id/restore', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const restoredBy = (req as any).user?.email || (req.body && req.body.restoredBy) || 'recruiter';
+
+    const candidate = await prisma.candidate.findUnique({
+      where: { id },
+    });
+
+    if (!candidate) {
+      res.status(404).json({
+        error: {
+          code: 'NOT_FOUND',
+          message: `Candidate ${id} was not found.`,
+          requestId: req.id,
+        },
+      });
+      return;
+    }
+
+    if (!candidate.deletedAt) {
+      res.json({
+        success: true,
+        alreadyActive: true,
+        candidate,
+        message: `Candidate ${candidate.name || id} is already active.`,
+      });
+      return;
+    }
+
+    const now = new Date();
+    const restored = await prisma.$transaction(async (tx) => {
+      const updated = await tx.candidate.update({
+        where: { id },
+        data: {
+          deletedAt: null,
+          deletedBy: null,
+          deletionReason: null,
+          updatedAt: now,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actor: String(restoredBy),
+          action: 'Candidate restored',
+          related: id,
+          result: 'success',
+          requestId: String(req.id || ''),
+          entity: 'Candidate',
+          entityId: id,
+          payload: {
+            restoredAt: now.toISOString(),
+            candidate: {
+              id: candidate.id,
+              name: candidate.name,
+              email: candidate.email,
+            },
+          } as any,
+        },
+      });
+
+      return updated;
+    });
+
+    res.json({
+      success: true,
+      candidate: restored,
+      message: `Candidate ${restored.name || id} restored successfully`,
     });
   } catch (err) {
     next(err);

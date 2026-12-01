@@ -101,6 +101,9 @@ model Candidate {
   resumeUrl            String?
   experience           String?
   sourceEmailMessageId String?
+  deletedAt            DateTime?
+  deletedBy            String?
+  deletionReason       String?
   applications         Application[]        @relation("applications")
   attachments          Attachment[]         @relation("attachments")
   candidateContacts    CandidateContact[]   @relation("candidateContacts")
@@ -113,6 +116,7 @@ model Candidate {
   @@index([interviewStatus])
   @@index([processingStatus])
   @@index([receivedAt])
+  @@index([deletedAt])
 }
 
 model CandidateContact {

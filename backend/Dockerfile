@@ -1,39 +1,67 @@
-# Build stage
-FROM node:20-alpine AS builder
+# ── Build stage ──────────────────────────────────────────────────────────────
+FROM node:22-alpine AS builder
 WORKDIR /app
 
-# Copy dependency definitions and prisma schema
 COPY package*.json ./
 COPY prisma ./prisma/
 
-# Install dependencies including dev dependencies
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 # Generate Prisma client
 RUN npx prisma generate
 
-# Copy source code and build
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-# Production stage
-FROM node:20-alpine AS runner
+# ── Production runner ─────────────────────────────────────────────────────────
+FROM node:22-alpine AS runner
 WORKDIR /app
+
+# NODE_ENV drives config validation and log levels
 ENV NODE_ENV=production
+
+# Runtime native dependencies:
+#   - tesseract-ocr: required by tesseract.js for scanned PDF OCR
+#   - cairo, pango, jpeg: required by @napi-rs/canvas for PDF rasterization
+#   - openssl: required by Prisma query engine
+#   - wget: used by tesseract.js to download language data on first run
+RUN apk add --no-cache \
+    tesseract-ocr \
+    tesseract-ocr-data-eng \
+    ttf-dejavu \
+    cairo \
+    pango \
+    jpeg \
+    giflib \
+    librsvg \
+    openssl \
+    wget \
+    ca-certificates
 
 COPY package*.json ./
 COPY prisma ./prisma/
 
-# Install only production dependencies
 RUN npm ci --omit=dev
 
-# Generate Prisma client for production runner
+# Generate Prisma client for the production runner image
 RUN npx prisma generate
 
-# Copy compiled files from builder
+# Copy compiled application from builder
 COPY --from=builder /app/dist ./dist
 
+# Create non-root user for runtime security
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup && \
+    chown -R appuser:appgroup /app
+
+USER appuser
+
+# Expose the application port
 EXPOSE 3000
 
+# Health check — Docker will mark the container unhealthy if this fails
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=30s \
+  CMD node -e "require('http').get('http://localhost:3000/api/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
+
+# Start API + in-process BullMQ workers (migrations run via dedicated migrate service)
 CMD ["node", "dist/server.js"]
