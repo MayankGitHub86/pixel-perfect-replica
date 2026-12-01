@@ -1,0 +1,39 @@
+# MICHAEL CHEN
+Email: michael.chen@demoaccount.com
+Phone: +1-555-0124
+Location: Boston, MA
+
+## EDUCATION
+
+Master of Science in Data Science
+Massachusetts Institute of Technology
+2022 - 2024
+
+Bachelor of Science in Mathematics
+Boston University
+2018 - 2022
+
+## SKILLS
+- Python, R, SQL
+- Machine Learning, Deep Learning
+- TensorFlow, PyTorch
+- Data Analysis, Statistics
+
+## EXPERIENCE
+
+Data Scientist
+Analytics Corp
+July 2024 - Present
+- Developed predictive models for customer churn
+- Implemented ML pipelines for production deployment
+- Conducted A/B testing and statistical analysis
+
+Research Assistant
+MIT AI Lab
+Sep 2022 - June 2024
+- Published research on neural network optimization
+- Collaborated on computer vision projects
+
+## CERTIFICATIONS
+- AWS Machine Learning Specialty
+- Google Professional Data Engineer

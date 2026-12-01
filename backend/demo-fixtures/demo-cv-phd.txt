@@ -1,0 +1,56 @@
+# DR. PRIYA SHARMA
+Email: priya.sharma@demoaccount.com
+Phone: +1-555-0125
+Location: Stanford, CA
+
+## EDUCATION
+
+Doctor of Philosophy (PhD) in Computer Science
+Stanford University
+2024 - 2028 (Expected)
+Dissertation: Advanced Neural Architecture Search for Edge Computing
+
+Master of Technology in Artificial Intelligence
+Indian Institute of Technology, Delhi
+2021 - 2023
+
+Bachelor of Technology in Computer Science and Engineering
+Delhi Technological University
+2017 - 2021
+
+## RESEARCH INTERESTS
+- Neural Architecture Search
+- Edge Computing
+- Model Compression
+- Federated Learning
+
+## SKILLS
+- Python, C++, CUDA
+- PyTorch, TensorFlow
+- Distributed Systems
+- Research Methodology
+
+## PUBLICATIONS
+1. "Efficient NAS for Resource-Constrained Devices" - NeurIPS 2025
+2. "Federated Learning with Adaptive Compression" - ICML 2024
+3. "Edge-Optimized Transformer Architectures" - CVPR 2024
+
+## EXPERIENCE
+
+Graduate Research Assistant
+Stanford AI Lab
+Sep 2024 - Present
+- Leading research on neural architecture optimization
+- Mentoring undergraduate researchers
+- Publishing in top-tier conferences
+
+Research Intern
+Google Research
+Summer 2025
+- Developed novel model compression techniques
+- Achieved 40% reduction in model size with minimal accuracy loss
+
+## AWARDS
+- Best Paper Award, NeurIPS 2025
+- Stanford Graduate Fellowship
+- IIT Delhi Gold Medal
