@@ -46,3 +46,9 @@ scratch/
 .agents/
 .gsd/
 
+
+# Backups, recovery archives, temp files, and OCR binary data
+backups/
+backend/backups/
+temp/
+*.traineddata
