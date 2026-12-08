@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeApiError } from "@/lib/api/client";
-import { useDataMode } from "@/lib/data-mode";
 
 export function LoadingRows({ rows = 6 }: { rows?: number }) {
   return (
@@ -30,7 +29,6 @@ export function EmptyState({ title, description, action, icon }: { title: string
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { title, detail } = describeApiError(error);
-  const { mode, setMode } = useDataMode();
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center" role="alert">
       <div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-destructive/30 bg-destructive/10 text-destructive">
@@ -42,11 +40,6 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
         {onRetry && (
           <Button variant="outline" size="sm" onClick={onRetry}>
             <RefreshCw /> Try again
-          </Button>
-        )}
-        {mode === "live" && (
-          <Button variant="ghost" size="sm" onClick={() => setMode("sample")}>
-            Use sample data
           </Button>
         )}
       </div>

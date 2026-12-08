@@ -7,7 +7,6 @@ import { EmptyState, ErrorState, LoadingRows, PageHeader, Panel, Field } from "@
 import { StatusBadge } from "@/components/app/status-badge";
 import { fmtDate } from "@/components/app/table-kit";
 import { useAudit, useCandidates, useEmails, useExcelStatus, useJobs, useMicrosoftStatus } from "@/hooks/use-api";
-import { useDataMode } from "@/lib/data-mode";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -38,7 +37,6 @@ function Metric({ label, value, icon: Icon, to }: { label: string; value: number
 const tooltipStyle = { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 };
 
 function Overview() {
-  const { mode, setMode } = useDataMode();
   const cands = useCandidates(ALL);
   const emails = useEmails(ALL);
   const jobs = useJobs(ALL);
@@ -92,7 +90,6 @@ function Overview() {
             action={
               <div className="flex gap-2">
                 <Button asChild size="sm"><Link to="/settings">Connect Outlook</Link></Button>
-                {mode === "live" && <Button size="sm" variant="outline" onClick={() => setMode("sample")}>View sample data</Button>}
               </div>
             }
           />

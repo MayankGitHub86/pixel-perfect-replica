@@ -2,13 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { LogOut, Mail, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { ErrorState, Field, LoadingRows, PageHeader, Panel } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/status-badge";
 import { fmtDate } from "@/components/app/table-kit";
 import { useExcelStatus, useHealth, useMicrosoftStatus } from "@/hooks/use-api";
 import { API_BASE_URL, isApiConfigured } from "@/lib/api/client";
-import { useDataMode } from "@/lib/data-mode";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -25,14 +23,13 @@ export const Route = createFileRoute("/settings")({
 const ReadOnly = () => <span className="ml-2 rounded border px-1.5 py-px text-[10px] font-normal uppercase tracking-wide text-muted-foreground">Read-only</span>;
 
 function SettingsPage() {
-  const { mode, setMode } = useDataMode();
   const ms = useMicrosoftStatus();
   const excel = useExcelStatus();
   const health = useHealth();
 
   const connectOutlook = () => {
-    if (mode === "sample" || !isApiConfigured()) {
-      toast.error("Backend required", { description: "Outlook sign-in runs through the backend's Microsoft OAuth flow. Configure VITE_API_BASE_URL and switch to live mode." });
+    if (!isApiConfigured()) {
+      toast.error("Backend required", { description: "Outlook sign-in runs through the backend's Microsoft OAuth flow. Configure VITE_API_BASE_URL to connect." });
       return;
     }
     // Full-page navigation: Microsoft handles sign-in; this app never sees the password or OTP.
@@ -74,8 +71,7 @@ function SettingsPage() {
         <Panel title="Backend connection">
           <dl className="divide-y px-4">
             <Field label="API base URL">{isApiConfigured() ? <span className="font-mono text-xs">{API_BASE_URL}</span> : "Not configured"}</Field>
-            <Field label="Health">{mode === "sample" ? "Not checked in sample mode" : health.isSuccess ? <StatusBadge status="connected" /> : health.isLoading ? "Checking…" : <StatusBadge status="error" />}</Field>
-            <Field label="Synthetic sample data"><Switch checked={mode === "sample"} onCheckedChange={(v) => setMode(v ? "sample" : "live")} aria-label="Use sample data" /></Field>
+            <Field label="Health">{health.isSuccess ? <StatusBadge status="connected" /> : health.isLoading ? "Checking…" : <StatusBadge status="error" />}</Field>
           </dl>
         </Panel>
 

@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-  Activity, Bell, ClipboardCheck, FileSpreadsheet, FlaskConical, Inbox, LayoutDashboard, ListChecks,
+  Activity, Bell, ClipboardCheck, FileSpreadsheet, Inbox, LayoutDashboard, ListChecks,
   Moon, Search, Settings, Sun, Users, Workflow, Briefcase, UserX,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -10,13 +10,11 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useDataMode } from "@/lib/data-mode";
 import { isApiConfigured, API_BASE_URL } from "@/lib/api/client";
 import { useHealth, useMicrosoftStatus } from "@/hooks/use-api";
 import { StatusBadge } from "./status-badge";
@@ -37,7 +35,6 @@ const NAV = [
 function AppSidebar() {
   const path = useRouterState({ select: (r) => r.location.pathname });
   const isActive = (u: string) => (u === "/" ? path === "/" : path.startsWith(u));
-  const { mode, setMode } = useDataMode();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="px-3 py-3">
@@ -70,14 +67,6 @@ function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="group-data-[collapsible=icon]:hidden">
-        <label className="flex items-center justify-between gap-2 rounded-md border bg-card p-2.5 text-xs">
-          <span className="flex items-center gap-1.5">
-            <FlaskConical className="size-3.5 text-warning" /> Sample data
-          </span>
-          <Switch checked={mode === "sample"} onCheckedChange={(v) => setMode(v ? "sample" : "live")} aria-label="Toggle synthetic sample data" />
-        </label>
-      </SidebarFooter>
     </Sidebar>
   );
 }
@@ -97,10 +86,8 @@ function ThemeToggle() {
 }
 
 function ConnectionPill() {
-  const { mode } = useDataMode();
   const health = useHealth();
   const ms = useMicrosoftStatus();
-  if (mode === "sample") return <StatusBadge status="Sample mode" className="hidden md:inline-flex" />;
   if (!isApiConfigured()) return <span className="hidden text-xs text-muted-foreground md:inline">Backend not configured</span>;
   return (
     <div className="hidden items-center gap-2 md:flex">
@@ -168,15 +155,6 @@ function TopBar() {
 }
 
 function ModeBanner() {
-  const { mode, setMode } = useDataMode();
-  if (mode === "sample")
-    return (
-      <div className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-5 py-2 text-xs">
-        <FlaskConical className="size-3.5" />
-        <span><strong>Synthetic sample data.</strong> No real candidates, mailbox, or workbook. Backend actions are not simulated.</span>
-        <button className="ml-auto underline underline-offset-2" onClick={() => setMode("live")}>Switch to live backend</button>
-      </div>
-    );
   if (!isApiConfigured())
     return (
       <div className="border-b bg-muted px-5 py-2 text-xs text-muted-foreground">

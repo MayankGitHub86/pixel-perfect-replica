@@ -7,7 +7,6 @@ import { EmptyState, ErrorState, Field, LoadingRows, PageHeader, Panel } from "@
 import { StatusBadge } from "@/components/app/status-badge";
 import { fmtDate } from "@/components/app/table-kit";
 import { useExcelAction, useExcelStatus } from "@/hooks/use-api";
-import { useDataMode } from "@/lib/data-mode";
 
 export const Route = createFileRoute("/excel-sync")({
   head: () => ({
@@ -22,7 +21,6 @@ export const Route = createFileRoute("/excel-sync")({
 });
 
 function ExcelSyncPage() {
-  const { mode } = useDataMode();
   const { data: s, isLoading, error, refetch } = useExcelStatus();
   const test = useExcelAction("test");
   const run = useExcelAction("run");
@@ -63,7 +61,6 @@ function ExcelSyncPage() {
                 <Button size="sm" variant="outline" disabled title="Available when the backend returns a workbook link"><ExternalLink /> Open workbook</Button>
               )}
             </div>
-            {mode === "sample" && <p className="border-t px-4 py-3 text-xs text-muted-foreground">Sample mode: the workbook is shown as not connected and sync actions are refused rather than simulated.</p>}
           </Panel>
           <Panel title="Synchronization history" className="lg:col-span-2">
             {!s.history.length ? (
