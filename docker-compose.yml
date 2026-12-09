@@ -37,7 +37,7 @@ services:
       dockerfile: Dockerfile
     container_name: recruitment-backend
     env_file:
-      - .env
+      - backend/.env
     environment:
       PORT: 3000
       DATABASE_URL: postgresql://postgres:password@postgres:5432/recruitment

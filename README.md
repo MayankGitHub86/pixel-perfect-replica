@@ -44,6 +44,7 @@ The frontend dev server runs on `http://localhost:8080`.
 
 ## Documentation
 
+- [Second Laptop Setup (Windows 11 + Docker)](docs/SECOND-LAPTOP-SETUP.md)
 - [Environment Variables](docs/ENVIRONMENT_VARIABLES.md)
 - [Microsoft 365 Setup](docs/MICROSOFT_365_SETUP.md)
 - [Production Deployment](docs/PRODUCTION_DEPLOYMENT.md)
