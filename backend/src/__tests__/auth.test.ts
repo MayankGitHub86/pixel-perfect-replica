@@ -9,6 +9,14 @@ import {
 } from '../lib/authService';
 import { prisma } from '../lib/db';
 
+const mockEmailQueueAdd = vi.fn().mockResolvedValue({});
+const mockExcelQueueAdd = vi.fn().mockResolvedValue({});
+
+vi.mock('../lib/queue', () => ({
+  emailProcessingQueue: { add: (...args: any[]) => mockEmailQueueAdd(...args) },
+  excelSyncQueue: { add: (...args: any[]) => mockExcelQueueAdd(...args) },
+}));
+
 vi.mock('../lib/db', () => ({
   prisma: {
     user: {
@@ -26,6 +34,10 @@ vi.mock('../lib/db', () => ({
     mailboxConnection: {
       deleteMany: vi.fn(),
       findFirst: vi.fn(),
+    },
+    processingJob: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
     },
     auditLog: {
       create: vi.fn(),
@@ -153,5 +165,63 @@ describe('Recruiter Authentication, RBAC, and Security Headers', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, removedConnections: 1 });
     expect(prisma.mailboxConnection.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects expired sessions with 401 and deletes the expired session record', async () => {
+    const expiredToken = 'expired-session-token';
+    (prisma.userSession.findUnique as any).mockResolvedValueOnce({
+      id: 'sess-expired',
+      tokenHash: hashSessionToken(expiredToken),
+      expiresAt: new Date(Date.now() - 60_000),
+      user: { id: 'u1', email: 'rec@company.com', name: 'Rec', role: 'recruiter', isActive: true },
+    });
+    (prisma.userSession.delete as any).mockResolvedValueOnce({});
+
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Cookie', [`${SESSION_COOKIE_NAME}=${expiredToken}`]);
+
+    expect(res.status).toBe(401);
+    expect(prisma.userSession.delete).toHaveBeenCalledWith({ where: { id: 'sess-expired' } });
+  });
+
+  it('logs out and revokes session cookie via POST /api/auth/logout', async () => {
+    (prisma.userSession.deleteMany as any).mockResolvedValueOnce({ count: 1 });
+    const res = await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', [`${SESSION_COOKIE_NAME}=active-tok`]);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true });
+    expect(prisma.userSession.deleteMany).toHaveBeenCalledWith({
+      where: { tokenHash: hashSessionToken('active-tok') },
+    });
+  });
+
+  it('re-enqueues retried jobs into BullMQ via POST /api/jobs/:id/retry', async () => {
+    (prisma.processingJob.findUnique as any).mockResolvedValueOnce({
+      id: 'job-1',
+      type: 'email_ingest',
+      related: 'Resume',
+      emailId: 'email-123',
+      attempts: 1,
+    });
+    (prisma.processingJob.update as any).mockResolvedValueOnce({
+      id: 'job-1',
+      type: 'email_ingest',
+      related: 'Resume',
+      emailId: 'email-123',
+      status: 'queued',
+      attempts: 2,
+      startedAt: null,
+      completedAt: null,
+      lastError: null,
+      nextRetryAt: null,
+    });
+
+    const res = await request(app).post('/api/jobs/job-1/retry');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('queued');
+    expect(mockEmailQueueAdd).toHaveBeenCalledWith('process-email', expect.objectContaining({ emailId: 'email-123' }));
   });
 });
