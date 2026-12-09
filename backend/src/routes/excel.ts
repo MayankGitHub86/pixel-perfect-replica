@@ -1,6 +1,7 @@
 // backend/src/routes/excel.ts
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/db';
+import { requireRole } from '../middleware/auth';
 
 export const excelRouter = Router();
 
@@ -44,7 +45,7 @@ excelRouter.get('/status', async (req: Request, res: Response, next: NextFunctio
 });
 
 // POST /api/excel-sync/test
-excelRouter.post('/test', async (req: Request, res: Response) => {
+excelRouter.post('/test', requireRole('admin', 'recruiter'), async (req: Request, res: Response) => {
   try {
     const { ensureWorkbookExists, ensureWorksheetAndTable } = await import('../lib/excel');
     const wb = await ensureWorkbookExists();
@@ -56,7 +57,7 @@ excelRouter.post('/test', async (req: Request, res: Response) => {
 });
 
 // POST /api/excel-sync/run
-excelRouter.post('/run', async (req: Request, res: Response) => {
+excelRouter.post('/run', requireRole('admin', 'recruiter'), async (req: Request, res: Response) => {
   try {
     const { checkCandidateExcelEligibility } = await import('../lib/excel');
     // Enqueue sync only for eligible candidates that have not yet succeeded
@@ -81,7 +82,7 @@ excelRouter.post('/run', async (req: Request, res: Response) => {
 });
 
 // POST /api/excel-sync/inspect — Safe workbook inspection & deletion tracking
-excelRouter.post('/inspect', async (req: Request, res: Response, next: NextFunction) => {
+excelRouter.post('/inspect', requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { inspectAndTrackDeletions } = await import('../lib/excelDeletionService');
     const result = await inspectAndTrackDeletions();

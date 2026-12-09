@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/db';
 import { applicationListQuerySchema, applicationStatusPatchSchema } from '../validation/schemas';
 import { Prisma } from '@prisma/client';
+import { requireRole } from '../middleware/auth';
 
 export const applicationRouter = Router();
 
@@ -74,7 +75,7 @@ applicationRouter.get('/', async (req: Request, res: Response, next: NextFunctio
 });
 
 // PATCH /api/applications/:id/status
-applicationRouter.patch('/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+applicationRouter.patch('/:id/status', requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const { status } = applicationStatusPatchSchema.parse(req.body);
@@ -95,24 +96,37 @@ applicationRouter.patch('/:id/status', async (req: Request, res: Response, next:
       return;
     }
 
-    const updated = await prisma.application.update({
-      where: { id },
-      data: { status },
-      include: { candidate: { select: { name: true } } },
-    });
+    const actor = req.user?.email || 'recruiter';
+    const updated = await prisma.$transaction(async (tx) => {
+      const app = await tx.application.update({
+        where: { id },
+        data: { status, updatedAt: new Date() },
+        include: { candidate: { select: { name: true } } },
+      });
 
-    // Record audit log
-    await prisma.auditLog.create({
-      data: {
-        actor: 'recruiter',
-        action: `Application status changed to ${status}`,
-        related: existing.candidateId,
-        result: 'success',
-        requestId: String(req.id || ''),
-        entity: 'Application',
-        entityId: id,
-        payload: { previousStatus: existing.status, newStatus: status },
-      },
+      await tx.applicationStatusHistory.create({
+        data: {
+          applicationId: id,
+          fromStatus: existing.status,
+          toStatus: status,
+          changedBy: actor,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actor,
+          action: `Application status changed to ${status}`,
+          related: existing.candidateId,
+          result: 'success',
+          requestId: String(req.id || ''),
+          entity: 'Application',
+          entityId: id,
+          payload: { previousStatus: existing.status, newStatus: status },
+        },
+      });
+
+      return app;
     });
 
     res.json({

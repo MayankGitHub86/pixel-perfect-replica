@@ -4,6 +4,7 @@ import type {
   Application,
   ApplicationStatus,
   AuditLog,
+  AuthUser,
   Candidate,
   CandidateDetail,
   CandidatePatch,
@@ -24,6 +25,11 @@ export type DataMode = "live";
 export function createServices(_mode: DataMode = "live") {
   return {
     mode: "live" as const,
+    authMe: (): Promise<{ user: AuthUser }> => apiRequest("/api/auth/me"),
+    authLogin: (email: string, password: string): Promise<{ user: AuthUser; expiresAt: string }> =>
+      apiRequest("/api/auth/login", { method: "POST", body: { email, password } }),
+    authLogout: (): Promise<{ success: boolean }> =>
+      apiRequest("/api/auth/logout", { method: "POST" }),
     health: (): Promise<HealthStatus> => apiRequest("/api/health"),
 
     listCandidates: (q: ListQuery): Promise<Paginated<Candidate>> =>
@@ -87,6 +93,8 @@ export function createServices(_mode: DataMode = "live") {
 
     microsoftStatus: (): Promise<MicrosoftStatus> =>
       apiRequest("/api/integrations/microsoft/status"),
+    microsoftDisconnect: (): Promise<{ success: boolean; removedConnections: number }> =>
+      apiRequest("/api/integrations/microsoft/disconnect", { method: "POST" }),
     /** Backend OAuth initiation URL — the browser navigates there; no credentials are handled here. */
     microsoftConnectPath: "/api/integrations/microsoft/connect",
   };

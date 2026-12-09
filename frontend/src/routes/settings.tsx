@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, Field, LoadingRows, PageHeader, Panel } from "@/components/app/states";
 import { StatusBadge } from "@/components/app/status-badge";
 import { fmtDate } from "@/components/app/table-kit";
-import { useExcelStatus, useHealth, useMicrosoftStatus } from "@/hooks/use-api";
+import { useDisconnectMicrosoft, useExcelStatus, useHealth, useMicrosoftStatus } from "@/hooks/use-api";
 import { API_BASE_URL, isApiConfigured } from "@/lib/api/client";
+import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -23,7 +24,9 @@ export const Route = createFileRoute("/settings")({
 const ReadOnly = () => <span className="ml-2 rounded border px-1.5 py-px text-[10px] font-normal uppercase tracking-wide text-muted-foreground">Read-only</span>;
 
 function SettingsPage() {
+  const { user } = useAuth();
   const ms = useMicrosoftStatus();
+  const disconnectMs = useDisconnectMicrosoft();
   const excel = useExcelStatus();
   const health = useHealth();
 
@@ -35,7 +38,6 @@ function SettingsPage() {
     // Full-page navigation: Microsoft handles sign-in; this app never sees the password or OTP.
     window.location.href = `${API_BASE_URL}/api/integrations/microsoft/connect`;
   };
-  const unavailable = (what: string) => toast.info(`${what} is not yet available`, { description: "The backend has not published this endpoint." });
 
   return (
     <>
@@ -57,7 +59,7 @@ function SettingsPage() {
                 {ms.data.state === "connected" ? (
                   <>
                     <Button size="sm" variant="outline" onClick={connectOutlook}><RefreshCw /> Reconnect</Button>
-                    <Button size="sm" variant="outline" onClick={() => unavailable("Disconnect")}><LogOut /> Disconnect</Button>
+                    <Button size="sm" variant="outline" disabled={disconnectMs.isPending} onClick={() => disconnectMs.mutate()}><LogOut /> {disconnectMs.isPending ? "Disconnecting…" : "Disconnect"}</Button>
                   </>
                 ) : (
                   <Button size="sm" onClick={connectOutlook}><Mail /> Connect Outlook</Button>
@@ -103,8 +105,8 @@ function SettingsPage() {
 
         <Panel title="Account & profile">
           <dl className="divide-y px-4">
-            <Field label="Profile">Provided by backend session</Field>
-            <Field label="Role">{null}</Field>
+            <Field label="Profile">{user ? `${user.name} (${user.email})` : "Not signed in"}</Field>
+            <Field label="Role">{user?.role ?? null}</Field>
           </dl>
         </Panel>
       </div>

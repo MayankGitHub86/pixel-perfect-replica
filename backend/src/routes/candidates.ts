@@ -4,6 +4,7 @@ import { candidateListQuerySchema, candidatePatchSchema } from '../validation/sc
 import { Prisma } from '@prisma/client';
 import path from 'path';
 import { ATTACHMENTS_STORAGE_DIR } from '../lib/attachmentService';
+import { requireRole } from '../middleware/auth';
 
 export const candidateRouter = Router();
 
@@ -301,7 +302,7 @@ candidateRouter.get('/:id', async (req: Request, res: Response, next: NextFuncti
 });
 
 // PATCH /api/candidates/:id
-candidateRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
+candidateRouter.patch('/:id', requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const patch = candidatePatchSchema.parse(req.body);
@@ -340,7 +341,7 @@ candidateRouter.patch('/:id', async (req: Request, res: Response, next: NextFunc
     // Record audit log
     await prisma.auditLog.create({
       data: {
-        actor: 'recruiter',
+        actor: req.user?.email || 'recruiter',
         action: 'Candidate details updated',
         related: id,
         result: 'success',
@@ -379,7 +380,7 @@ candidateRouter.patch('/:id', async (req: Request, res: Response, next: NextFunc
 });
 
 // DELETE /api/candidates/:id - Soft-delete a candidate (preserves UUID, documents, applications, OneDrive, Excel)
-candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+candidateRouter.delete('/:id', requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const deletedBy = (req as any).user?.email || (req.body && req.body.deletedBy) || 'recruiter';
@@ -454,7 +455,7 @@ candidateRouter.delete('/:id', async (req: Request, res: Response, next: NextFun
 });
 
 // POST /api/candidates/:id/restore - Restore a soft-deleted candidate with original UUID
-candidateRouter.post('/:id/restore', async (req: Request, res: Response, next: NextFunction) => {
+candidateRouter.post('/:id/restore', requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const restoredBy = (req as any).user?.email || (req.body && req.body.restoredBy) || 'recruiter';

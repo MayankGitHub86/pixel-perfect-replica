@@ -200,6 +200,15 @@ export interface HealthStatus {
   version?: string;
 }
 
+export type UserRole = "admin" | "recruiter" | "viewer";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
 
 
 export type DeletionStatus = "DETECTED_REMOVAL" | "EXCLUDED" | "RESTORED";

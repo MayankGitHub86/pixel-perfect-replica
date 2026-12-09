@@ -12,6 +12,7 @@ import { type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { AppShell } from "@/components/app/app-shell";
+import { AuthProvider } from "@/lib/auth";
 import { DataModeProvider } from "@/lib/data-mode";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -123,12 +124,14 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <DataModeProvider>
-        <TooltipProvider>
-          <AppShell>
-            <Outlet />
-          </AppShell>
-          <Toaster richColors position="bottom-right" />
-        </TooltipProvider>
+        <AuthProvider>
+          <TooltipProvider>
+            <AppShell>
+              <Outlet />
+            </AppShell>
+            <Toaster richColors position="bottom-right" />
+          </TooltipProvider>
+        </AuthProvider>
       </DataModeProvider>
     </QueryClientProvider>
   );

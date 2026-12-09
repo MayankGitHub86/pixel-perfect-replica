@@ -113,6 +113,19 @@ export function useDeletedCandidates(query: ListQuery) {
   });
 }
 
+export function useDisconnectMicrosoft() {
+  const { api } = useDataMode();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.microsoftDisconnect(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["microsoft-status"] });
+      toast.success("Outlook mailbox disconnected");
+    },
+    onError,
+  });
+}
+
 export function useExcelInspect() {
   const { api } = useDataMode();
   const qc = useQueryClient();

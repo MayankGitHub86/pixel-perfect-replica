@@ -20,6 +20,14 @@ cd pixel-perfect-replica
 git checkout fix/cv-display-consolidation
 ```
 
+## 2A. Automated Windows Setup & Startup Scripts
+
+After creating `backend\.env` and `frontend\.env` (Sections 3 & 6), you can run:
+
+- **One-shot setup & verification:** `.\scripts\setup-windows.ps1` (checks Node/Docker, runs `npm ci`, starts Postgres/Redis, runs `prisma generate` + `prisma migrate deploy`, and runs typecheck/build/tests).
+- **Daily startup:** `.\scripts\start-windows.ps1` (starts Postgres/Redis, backend `:3000`, and frontend `:8080` without reinstalling dependencies).
+- **Restore migration package:** `.\scripts\restore-migration.ps1 -MigrationDir C:\RecruitFlow-Migration -TargetDb recruitment_restored` (verifies SHA-256 checksums, restores PostgreSQL dump into an isolated database, and extracts `backend-storage.zip` into `backend\storage`).
+
 ---
 
 ## 3. Configure Backend Environment

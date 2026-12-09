@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/db';
 import { config } from '../config';
-import { integrationAuthMiddleware } from '../middleware/auth';
+import { integrationAuthMiddleware, requireAuth, requireRole } from '../middleware/auth';
 import { consumeOAuthState } from '../lib/oauth';
 import { encrypt } from '../lib/crypto';
 import { syncOutlookInbox } from '../lib/outlookSync';
@@ -24,7 +24,7 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 }
 
 // GET /api/integrations/microsoft/status
-integrationRouter.get('/microsoft/status', async (req: Request, res: Response, next: NextFunction) => {
+integrationRouter.get('/microsoft/status', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const connection = await prisma.mailboxConnection.findFirst({
       orderBy: { createdAt: 'desc' },
@@ -80,9 +80,29 @@ integrationRouter.post('/microsoft/sync', integrationAuthMiddleware, async (req:
   }
 });
 
-// GET /api/integrations/microsoft/connect
+// POST /api/integrations/microsoft/disconnect
+integrationRouter.post('/microsoft/disconnect', requireAuth, requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const deleted = await prisma.mailboxConnection.deleteMany({});
+    await prisma.auditLog.create({
+      data: {
+        actor: req.user?.email || 'recruiter',
+        action: 'Microsoft mailbox disconnected',
+        related: 'microsoft_oauth',
+        entity: 'MailboxConnection',
+        result: 'success',
+        requestId: String(req.id || ''),
+        payload: { removedConnections: deleted.count },
+      },
+    });
+    res.json({ success: true, removedConnections: deleted.count });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/integrations/microsoft/connect – PKCE OAuth initiation
-integrationRouter.get('/microsoft/connect', async (req: Request, res: Response, next: NextFunction) => {
+integrationRouter.get('/microsoft/connect', requireAuth, requireRole('admin', 'recruiter'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Generate state and PKCE verifier/challenge
     const { state, verifier } = await import('../lib/oauth').then(m => m.createOAuthState());

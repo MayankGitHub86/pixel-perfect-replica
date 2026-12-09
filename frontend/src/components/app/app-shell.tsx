@@ -4,6 +4,7 @@ import {
   Moon, Search, Settings, Sun, Users, Workflow, Briefcase, UserX,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { useAuth } from "@/lib/auth";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
@@ -101,7 +102,13 @@ function ConnectionPill() {
 
 function TopBar() {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [q, setQ] = useState("");
+  const initials = (user?.name || user?.email || "RF")
+    .split(/\s+/)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("")
+    .slice(0, 2) || "RF";
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur md:px-5">
       <SidebarTrigger />
@@ -133,20 +140,33 @@ function TopBar() {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="rounded-full" aria-label="Profile menu">
               <Avatar className="size-7">
-                <AvatarFallback className="bg-accent text-[11px] text-accent-foreground">MP</AvatarFallback>
+                <AvatarFallback className="bg-accent text-[11px] text-accent-foreground">{initials}</AvatarFallback>
               </Avatar>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel className="font-normal">
-              <p className="text-sm font-medium">Recruiter</p>
-              <p className="text-xs text-muted-foreground">Signed-in profile comes from the backend</p>
+              <p className="text-sm font-medium">{user?.name || "Recruiter"}</p>
+              <p className="text-xs text-muted-foreground">{user ? `${user.email} · ${user.role}` : "Not signed in"}</p>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               <Link to="/settings">Settings</Link>
             </DropdownMenuItem>
-            <DropdownMenuItem disabled>Sign out (backend not connected)</DropdownMenuItem>
+            {user ? (
+              <DropdownMenuItem
+                onClick={async () => {
+                  await logout();
+                  navigate({ to: "/login" });
+                }}
+              >
+                Sign out
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem asChild>
+                <Link to="/login">Sign in</Link>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -165,6 +185,20 @@ function ModeBanner() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const path = useRouterState({ select: (r) => r.location.pathname });
+  const navigate = useNavigate();
+  const { isUnauthenticated } = useAuth();
+
+  useEffect(() => {
+    if (isUnauthenticated && path !== "/login") {
+      navigate({ to: "/login" });
+    }
+  }, [isUnauthenticated, path, navigate]);
+
+  if (path === "/login") {
+    return <>{children}</>;
+  }
+
   return (
     <SidebarProvider>
       <div className="flex min-h-screen w-full">

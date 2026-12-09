@@ -16,6 +16,7 @@ import { Route as DeletedCandidatesRouteImport } from './routes/deleted-candidat
 import { Route as EmailsRouteImport } from './routes/emails'
 import { Route as ExcelSyncRouteImport } from './routes/excel-sync'
 import { Route as JobsRouteImport } from './routes/jobs'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as ReviewRouteImport } from './routes/review'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as CandidatesIndexRouteImport } from './routes/candidates.index'
@@ -56,6 +57,11 @@ const JobsRoute = JobsRouteImport.update({
   path: '/jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReviewRoute = ReviewRouteImport.update({
   id: '/review',
   path: '/review',
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/review': typeof ReviewRoute
   '/settings': typeof SettingsRoute
   '/candidates/$id': typeof CandidatesIdRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/review': typeof ReviewRoute
   '/settings': typeof SettingsRoute
   '/candidates/$id': typeof CandidatesIdRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/emails': typeof EmailsRoute
   '/excel-sync': typeof ExcelSyncRoute
   '/jobs': typeof JobsRoute
+  '/login': typeof LoginRoute
   '/review': typeof ReviewRoute
   '/settings': typeof SettingsRoute
   '/candidates/$id': typeof CandidatesIdRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/emails'
     | '/excel-sync'
     | '/jobs'
+    | '/login'
     | '/review'
     | '/settings'
     | '/candidates/$id'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/emails'
     | '/excel-sync'
     | '/jobs'
+    | '/login'
     | '/review'
     | '/settings'
     | '/candidates/$id'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/emails'
     | '/excel-sync'
     | '/jobs'
+    | '/login'
     | '/review'
     | '/settings'
     | '/candidates/$id'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   EmailsRoute: typeof EmailsRoute
   ExcelSyncRoute: typeof ExcelSyncRoute
   JobsRoute: typeof JobsRoute
+  LoginRoute: typeof LoginRoute
   ReviewRoute: typeof ReviewRoute
   SettingsRoute: typeof SettingsRoute
   CandidatesIdRoute: typeof CandidatesIdRoute
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof JobsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/review': {
       id: '/review'
       path: '/review'
@@ -263,6 +283,7 @@ const rootRouteChildren: RootRouteChildren = {
   EmailsRoute: EmailsRoute,
   ExcelSyncRoute: ExcelSyncRoute,
   JobsRoute: JobsRoute,
+  LoginRoute: LoginRoute,
   ReviewRoute: ReviewRoute,
   SettingsRoute: SettingsRoute,
   CandidatesIdRoute: CandidatesIdRoute,

@@ -8,6 +8,8 @@ import { logger } from './logger';
 import { requestIdMiddleware } from './middleware/requestId';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { healthHandler, readyHandler } from './routes/health';
+import { authRouter } from './routes/auth';
+import { requireAuth } from './middleware/auth';
 import { candidateRouter } from './routes/candidates';
 import { applicationRouter } from './routes/applications';
 import { emailRouter } from './routes/emails';
@@ -40,6 +42,15 @@ export function createApp(): express.Application {
   app.use(express.json({ limit: '10mb' }));
   app.use(requestIdMiddleware);
 
+  // Baseline security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
   if (config.NODE_ENV !== 'test') {
     app.use(
       pinoHttp({
@@ -58,14 +69,17 @@ export function createApp(): express.Application {
   app.get('/api/health', healthHandler);
   app.get('/api/ready', readyHandler);
 
-  // Business Domain APIs
-  app.use('/api/candidates', candidateRouter);
-  app.use('/api/applications', applicationRouter);
-  app.use('/api/emails', emailRouter);
-  app.use('/api/jobs', jobRouter);
-  app.use('/api/excel-sync', excelRouter);
+  // Authentication
+  app.use('/api/auth', authRouter);
+
+  // Business Domain APIs (protected by session authentication)
+  app.use('/api/candidates', requireAuth, candidateRouter);
+  app.use('/api/applications', requireAuth, applicationRouter);
+  app.use('/api/emails', requireAuth, emailRouter);
+  app.use('/api/jobs', requireAuth, jobRouter);
+  app.use('/api/excel-sync', requireAuth, excelRouter);
   app.use('/api/integrations', integrationRouter);
-  app.use('/api/audit-logs', auditRouter);
+  app.use('/api/audit-logs', requireAuth, auditRouter);
 
   // 404 and Centralized Error Handling
   app.use(notFoundHandler);
