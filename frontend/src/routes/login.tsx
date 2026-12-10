@@ -25,7 +25,7 @@ function LoginPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      navigate({ to: "/" });
+      navigate({ to: "/", replace: true });
     }
   }, [isAuthenticated, navigate]);
 
@@ -35,7 +35,7 @@ function LoginPage() {
     setPending(true);
     try {
       await login(email.trim(), password);
-      navigate({ to: "/" });
+      navigate({ to: "/", replace: true });
     } catch (err) {
       setError(describeApiError(err).detail);
     } finally {

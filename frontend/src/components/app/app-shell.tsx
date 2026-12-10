@@ -187,16 +187,24 @@ function ModeBanner() {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (r) => r.location.pathname });
   const navigate = useNavigate();
-  const { isUnauthenticated } = useAuth();
+  const { isLoading, isUnauthenticated } = useAuth();
 
   useEffect(() => {
     if (isUnauthenticated && path !== "/login") {
-      navigate({ to: "/login" });
+      navigate({ to: "/login", replace: true });
     }
   }, [isUnauthenticated, path, navigate]);
 
   if (path === "/login") {
     return <>{children}</>;
+  }
+
+  if (isApiConfigured() && (isLoading || isUnauthenticated)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        {isUnauthenticated ? "Redirecting to sign in…" : "Checking session…"}
+      </div>
+    );
   }
 
   return (
